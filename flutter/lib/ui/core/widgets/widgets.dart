@@ -527,6 +527,7 @@ class EmptyState extends StatelessWidget {
     required this.title,
     this.text,
     this.action,
+    this.compact = false,
   });
 
   final String icon;
@@ -534,31 +535,42 @@ class EmptyState extends StatelessWidget {
   final String? text;
   final Widget? action;
 
+  /// Tighter vertical padding and a smaller emblem for inline empty panels
+  /// (such as an empty chart inside the stats ledger) so they do not bloat the
+  /// screen the way a full-page empty state should.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final double iconBox = compact ? 36 : 48;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Sp.x12, horizontal: Sp.x6),
+      padding: EdgeInsets.symmetric(
+        vertical: compact ? Sp.x6 : Sp.x12,
+        horizontal: compact ? Sp.x4 : Sp.x6,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 48,
-            height: 48,
+            width: iconBox,
+            height: iconBox,
             decoration: BoxDecoration(
               color: p.surface2,
               shape: BoxShape.circle,
               border: Border.all(color: p.line),
             ),
-            child: Center(child: LexIcon(icon, size: 22, color: p.ink3)),
+            child: Center(
+              child: LexIcon(icon, size: compact ? 18 : 22, color: p.ink3),
+            ),
           ),
-          const SizedBox(height: Sp.x4),
+          SizedBox(height: compact ? Sp.x3 : Sp.x4),
           Text(
             title,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: Fonts.display,
-              fontSize: Fs.md,
+              fontSize: compact ? Fs.base : Fs.md,
               height: Lh.title,
               fontWeight: FontWeight.w600,
               color: p.ink,
@@ -576,7 +588,7 @@ class EmptyState extends StatelessWidget {
             ),
           ],
           if (action != null) ...[
-            const SizedBox(height: Sp.x5),
+            SizedBox(height: compact ? Sp.x4 : Sp.x5),
             action!,
           ],
         ],
@@ -892,7 +904,7 @@ class StatTile extends StatelessWidget {
                     fontSize: Fs.xs,
                     color: p.ink3,
                     height: Lh.tight,
-                    letterSpacing: 0.04,
+                    letterSpacing: 0.25,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -912,7 +924,7 @@ class StatTile extends StatelessWidget {
               fontSize: Fs.x2xl,
               height: Lh.tight,
               fontWeight: FontWeight.w600,
-              letterSpacing: -0.02,
+              letterSpacing: -0.5,
               fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
               color: accent ?? p.ink,
             ),
@@ -923,7 +935,7 @@ class StatTile extends StatelessWidget {
               sub!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: Fs.xs, color: p.ink4, height: Lh.tight),
+              style: TextStyle(fontSize: Fs.xs, color: p.ink3, height: Lh.tight),
             ),
           ],
         ],
@@ -962,7 +974,7 @@ class SectionHeading extends StatelessWidget {
               fontSize: Fs.md,
               height: Lh.tight,
               fontWeight: FontWeight.w600,
-              letterSpacing: -0.005,
+              letterSpacing: -0.1,
               color: p.ink,
             ),
           ),
@@ -978,7 +990,7 @@ class SectionHeading extends StatelessWidget {
                 fontFamily: Fonts.mono,
                 fontSize: Fs.xs,
                 height: Lh.tight,
-                color: p.ink4,
+                color: p.ink3,
               ),
             ),
           ),
@@ -1261,7 +1273,7 @@ class SectionTitle extends StatelessWidget {
                 fontSize: Fs.sm,
                 height: Lh.snug,
                 fontWeight: FontWeight.w600,
-                letterSpacing: 0.04,
+                letterSpacing: 0.25,
                 color: color ?? p.ink3,
               ),
             ),

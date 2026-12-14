@@ -539,25 +539,52 @@ class _SelectButton<T> extends StatefulWidget {
 }
 
 class _SelectButtonState<T> extends State<_SelectButton<T>> {
+  bool _hover = false;
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return MenuAnchor(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll<Color>(p.surface),
+        surfaceTintColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+        elevation: const WidgetStatePropertyAll<double>(0),
+        padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+          EdgeInsets.symmetric(vertical: Sp.x1),
+        ),
+        shape: WidgetStatePropertyAll<OutlinedBorder>(
+          RoundedRectangleBorder(
+            borderRadius: R.borderLg,
+            side: BorderSide(color: p.line),
+          ),
+        ),
+      ),
       builder: (ctx, controller, child) => KeyFocus(
         label: widget.labelOf(widget.value),
         onActivate: () => controller.isOpen ? controller.close() : controller.open(),
         builder: (bool focused) => MouseRegion(
           cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
           child: GestureDetector(
             onTap: () => controller.isOpen ? controller.close() : controller.open(),
-            child: Container(
+            child: AnimatedContainer(
+              duration: Motion.dur1,
+              curve: Motion.ease,
               height: context.controlH,
               padding: const EdgeInsets.symmetric(horizontal: Sp.x3),
               decoration: BoxDecoration(
-                color: p.surface2,
-                borderRadius: R.borderSm,
+                // A pill control like LexInput, LexButton and Segmented — a
+                // square box with a dark outline read as a foreign widget next
+                // to the capsule controls on the practice and settings screens.
+                color: focused
+                    ? p.surface
+                    : (_hover ? p.surfaceHover : p.surface2),
+                borderRadius: R.borderPill,
                 border: Border.all(
-                  color: focused ? p.accent : p.lineControl,
+                  color: focused
+                      ? p.accent
+                      : (_hover ? p.lineStrong : p.line),
                   width: focused ? 2 : 1,
                 ),
               ),
@@ -568,11 +595,15 @@ class _SelectButtonState<T> extends State<_SelectButton<T>> {
                       widget.labelOf(widget.value),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: Fs.base, color: p.ink),
+                      style: TextStyle(fontSize: Fs.sm, color: p.ink),
                     ),
                   ),
                   const SizedBox(width: Sp.x2),
-                  LexIcon(Ic.chevronDown, size: 14, color: p.ink3),
+                  LexIcon(
+                    Ic.chevronDown,
+                    size: 14,
+                    color: focused ? p.accent : p.ink3,
+                  ),
                 ],
               ),
             ),
@@ -585,10 +616,11 @@ class _SelectButtonState<T> extends State<_SelectButton<T>> {
             onPressed: () => widget.onChanged(option),
             style: ButtonStyle(
               backgroundColor: WidgetStatePropertyAll<Color>(
-                option == widget.value ? p.surfaceHover : p.surface,
+                option == widget.value ? p.accentSoft : p.surface,
               ),
+              overlayColor: WidgetStatePropertyAll<Color>(p.surfaceHover),
               shape: WidgetStatePropertyAll<OutlinedBorder>(
-                RoundedRectangleBorder(borderRadius: R.borderXs),
+                RoundedRectangleBorder(borderRadius: R.borderSm),
               ),
               minimumSize: const WidgetStatePropertyAll<Size>(Size(180, 40)),
             ),
@@ -596,7 +628,11 @@ class _SelectButtonState<T> extends State<_SelectButton<T>> {
               alignment: Alignment.centerLeft,
               child: Text(
                 widget.labelOf(option),
-                style: TextStyle(fontSize: Fs.sm, color: p.ink),
+                style: TextStyle(
+                  fontSize: Fs.sm,
+                  fontWeight: option == widget.value ? FontWeight.w600 : FontWeight.w400,
+                  color: option == widget.value ? p.accentInk : p.ink,
+                ),
               ),
             ),
           ),

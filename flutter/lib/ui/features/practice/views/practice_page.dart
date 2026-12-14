@@ -220,6 +220,9 @@ class _PracticePageState extends State<PracticePage> {
     // moved in: a screen that asks you to decide something before you can
     // leave it needs a title, or the first thing you see is a segmented
     // control with no context.
+    final bool twoColumns =
+        MediaQuery.sizeOf(context).width >= _kTwoColumnBreakpoint;
+
     final Widget heading = Text(
       t('practice.title'),
       style: TextStyle(
@@ -227,11 +230,14 @@ class _PracticePageState extends State<PracticePage> {
         fontSize: Fs.xl,
         height: Lh.title,
         fontWeight: FontWeight.w600,
-        letterSpacing: -0.01,
+        letterSpacing: -0.3,
         color: p.ink,
       ),
     );
-    final Widget modeSwitch = Center(
+    final Widget modeSwitch = Align(
+      alignment: twoColumns
+          ? AlignmentDirectional.centerStart
+          : AlignmentDirectional.center,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Segmented<PracticeMode>(
@@ -307,27 +313,56 @@ class _PracticePageState extends State<PracticePage> {
       ],
     ];
     // The one decision this screen exists for: how much, from where, and go.
-    // Keeping the figure, the scope and the action together means the start
-    // button never sits a screenful below the number it acts on.
-    final Widget launchBlock = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        figure,
-        if (scopeSwitch != null) ...<Widget>[
-          const SizedBox(height: Sp.x5),
-          scopeSwitch,
+    // Anchored on its own paper surface (square-rung container per design.md)
+    // so the round numeral and primary action read as one tactile instrument
+    // beside the quiet hairline option rows.
+    final Widget launchBlock = Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: twoColumns ? Sp.x7 : Sp.x5,
+        vertical: twoColumns ? Sp.x7 : Sp.x6,
+      ),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: R.borderLg,
+        border: Border.all(color: p.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          figure,
+          if (scopeSwitch != null) ...<Widget>[
+            const SizedBox(height: Sp.x5),
+            scopeSwitch,
+          ],
+          const SizedBox(height: Sp.x6),
+          startButton,
+          ...startNotes,
         ],
-        const SizedBox(height: Sp.x7),
-        startButton,
-        ...startNotes,
-      ],
+      ),
     );
     final Widget optionsBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        SectionTitle(label: t('practice.options'), padded: false),
+        Padding(
+          padding: EdgeInsets.only(
+            top: twoColumns ? Sp.x1 : Sp.x2,
+            bottom: Sp.x2,
+          ),
+          child: Text(
+            t('practice.options'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: Fs.sm,
+              height: Lh.snug,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.25,
+              color: p.ink3,
+            ),
+          ),
+        ),
         // No rule after the list: the last option row already closes it with
         // its own bottom border. A second hairline below reads as an empty row
         // — a setting with nothing in it — rather than as a section break.
@@ -345,16 +380,16 @@ class _PracticePageState extends State<PracticePage> {
     // block takes a fixed lane on the left and the options take the rest; on a
     // phone the same block moves directly under the mode switch, above the
     // options, so the action is in the first screen at both widths.
-    final bool twoColumns =
-        MediaQuery.sizeOf(context).width >= _kTwoColumnBreakpoint;
     final Widget column = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         heading,
-        const SizedBox(height: Sp.x7),
+        SizedBox(height: twoColumns ? Sp.x4 : Sp.x5),
         modeSwitch,
         if (twoColumns) ...<Widget>[
+          const SizedBox(height: Sp.x6),
+          Container(height: 1, color: p.line),
           const SizedBox(height: Sp.x7),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -365,9 +400,9 @@ class _PracticePageState extends State<PracticePage> {
             ],
           ),
         ] else ...<Widget>[
-          const SizedBox(height: Sp.x6),
+          const SizedBox(height: Sp.x5),
           launchBlock,
-          const SizedBox(height: Sp.x7),
+          const SizedBox(height: Sp.x6),
           optionsBlock,
         ],
       ],
@@ -380,12 +415,12 @@ class _PracticePageState extends State<PracticePage> {
           alignment: AlignmentDirectional.topCenter,
           // Capped and centred on a phone: one column of decisions, and past
           // ~560dp a label and its control drift so far apart that the row
-          // stops reading as one row. On a two-column desktop the cap would
-          // squeeze both lanes into 560dp, so it opens out to the page's own
-          // content width instead.
+          // stops reading as one row. On desktop, 940dp gives the launch card
+          // and four option rows balanced studio proportions without stranding
+          // controls 600dp away from their labels.
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: twoColumns ? Layout.contentMax : 560,
+              maxWidth: twoColumns ? _kDesktopMaxWidth : 560,
             ),
             child: column,
           ),
@@ -400,7 +435,8 @@ class _PracticePageState extends State<PracticePage> {
 /// and the options lane holds four labeled rows whose controls must stay on the
 /// same line as their labels. Below it everything is one column.
 const double _kTwoColumnBreakpoint = 1000;
-const double _kLaunchColumnWidth = 340;
+const double _kDesktopMaxWidth = 940;
+const double _kLaunchColumnWidth = 360;
 const double _kColumnGap = Sp.x10;
 
 /// The four 自动朗读 states, by i18n key.
@@ -441,7 +477,7 @@ class _RoundFigure extends StatelessWidget {
             fontSize: figure,
             height: Lh.none,
             fontWeight: FontWeight.w600,
-            letterSpacing: -0.03,
+            letterSpacing: -1.2,
             color: size > 0 ? p.accent : p.ink4,
             fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
           ),

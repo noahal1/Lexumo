@@ -702,6 +702,20 @@ class _ActiveListButtonState extends State<_ActiveListButton> {
     }
 
     return MenuAnchor(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll<Color>(p.surface),
+        surfaceTintColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+        elevation: const WidgetStatePropertyAll<double>(0),
+        padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+          EdgeInsets.symmetric(vertical: Sp.x1),
+        ),
+        shape: WidgetStatePropertyAll<OutlinedBorder>(
+          RoundedRectangleBorder(
+            borderRadius: R.borderLg,
+            side: BorderSide(color: p.line),
+          ),
+        ),
+      ),
       builder: (BuildContext ctx, MenuController controller, Widget? _) =>
           Tooltip(
         message: context.t('words.switchList'),
@@ -750,7 +764,7 @@ class _ActiveListButtonState extends State<_ActiveListButton> {
                     style: TextStyle(
                       fontFamily: Fonts.mono,
                       fontSize: Fs.xs,
-                      color: p.ink4,
+                      color: p.ink3,
                     ),
                   ),
                 ],
@@ -833,7 +847,7 @@ class _ListTabState extends State<_ListTab> {
                   fontFamily: Fonts.mono,
                   fontSize: Fs.xs,
                   height: Lh.none,
-                  color: p.ink4,
+                  color: p.ink3,
                 ),
               ),
             ],
@@ -1052,7 +1066,7 @@ class _SearchFieldState extends State<_SearchField> {
                 hintStyle: TextStyle(
                   fontSize: Fs.sm,
                   height: Lh.snug,
-                  color: p.ink4,
+                  color: p.ink3,
                 ),
                 contentPadding: EdgeInsets.zero,
               ),
@@ -1762,7 +1776,7 @@ class _HeadCell extends StatelessWidget {
         fontSize: Fs.xs,
         height: Lh.snug,
         fontWeight: FontWeight.w500,
-        letterSpacing: 0.02,
+        letterSpacing: 0.2,
         color: p.ink3,
       ),
     );

@@ -229,10 +229,13 @@ class _ToastCardState extends State<_ToastCard>
       ToastKind.err => Ic.alert,
       ToastKind.info => Ic.info,
     };
+    // Inverted surface (`p.ink` is near-black in light mode, warm-white in dark
+    // mode), so the status icon needs the opposite polarity to stay legible
+    // instead of painting dark azurite/cinnabar on near-black (~2.1:1).
     final iconColor = switch (m.kind) {
-      ToastKind.ok => p.accent,
-      ToastKind.err => p.danger,
-      ToastKind.info => p.warn,
+      ToastKind.ok => p.isDark ? Paper.accent : p.frameAccent,
+      ToastKind.err => p.isDark ? Paper.danger : Slate.danger,
+      ToastKind.info => p.isDark ? Paper.warn : p.frameWarm,
     };
 
     // In from below on arrival, back down on the way out: the web build's
@@ -256,7 +259,7 @@ class _ToastCardState extends State<_ToastCard>
             decoration: BoxDecoration(
               // Inverted ink: a receipt on the paper, not a celebration.
               color: p.ink,
-              borderRadius: R.borderSm,
+              borderRadius: R.borderMd,
               boxShadow: p.isDark ? Shadows.popDark : Shadows.pop,
             ),
             child: Row(

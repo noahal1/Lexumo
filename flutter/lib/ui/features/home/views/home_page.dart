@@ -90,58 +90,62 @@ class _HomePageState extends State<HomePage> {
           );
         }
 
+        final Widget weekBlock = _ListBlock(
+          title: context.t('home.weekTitle'),
+          rule: false,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (vm.hasReviews)
+                Text(
+                  context.t('home.weekTotal', {'n': vm.seriesTotal}),
+                  style: TextStyle(
+                    fontFamily: Fonts.mono,
+                    fontSize: Fs.xs,
+                    height: Lh.tight,
+                    color: Palette.of(context).ink3,
+                  ),
+                ),
+              if (vm.canNavigate) ...<Widget>[
+                const SizedBox(width: Sp.x3),
+                LexButton(
+                  label: context.t('home.openStats'),
+                  kind: BtnKind.ghost,
+                  size: BtnSize.sm,
+                  onPressed: vm.openStats,
+                ),
+              ],
+            ],
+          ),
+          children: <Widget>[_WeekCard(vm: vm)],
+        );
+
+        final Widget? listsBlock = vm.listCount > 0
+            ? _ListBlock(
+                title: context.t('home.listsTitle'),
+                children: _libraryRows(context, vm),
+              )
+            : null;
+
         return PageShell(
           controller: widget.controller,
           // The dashboard is a stack of lists, not a stack of boxes: every band
           // below runs edge to edge with hairlines between its rows, and the
-          // accent rule marks the two lists that are actually lists of things.
+          // accent rule marks the lists that are actually lists of things.
           bleed: true,
           children: _stacked(<Widget>[
             _gutter(_Hero(vm: vm)),
-            _ListBlock(
-              title: context.t('home.todayTitle'),
-              children: _todayRows(context, vm),
-            ),
+            _TodayBand(vm: vm),
             if (vm.focusList != null && vm.focusDue > 0)
               _ListBlock(
                 title: context.t('home.focusTitle'),
                 rule: false,
                 children: <Widget>[_Focus(vm: vm)],
               ),
-            _ListBlock(
-              title: context.t('home.weekTitle'),
-              rule: false,
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  if (vm.hasReviews)
-                    Text(
-                      context.t('home.weekTotal', {'n': vm.seriesTotal}),
-                      style: TextStyle(
-                        fontFamily: Fonts.mono,
-                        fontSize: Fs.xs,
-                        height: Lh.tight,
-                        color: Palette.of(context).ink4,
-                      ),
-                    ),
-                  if (vm.canNavigate) ...<Widget>[
-                    const SizedBox(width: Sp.x3),
-                    LexButton(
-                      label: context.t('home.openStats'),
-                      kind: BtnKind.ghost,
-                      size: BtnSize.sm,
-                      onPressed: vm.openStats,
-                    ),
-                  ],
-                ],
-              ),
-              children: <Widget>[_WeekCard(vm: vm)],
-            ),
-            if (vm.listCount > 0)
-              _ListBlock(
-                title: context.t('home.listsTitle'),
-                children: _libraryRows(context, vm),
-              ),
+            if (listsBlock != null)
+              _LowerSplit(left: weekBlock, right: listsBlock)
+            else
+              weekBlock,
           ]),
         );
       },
@@ -282,7 +286,7 @@ class _Hero extends StatelessWidget {
             fontSize: Fs.sm,
             height: Lh.snug,
             fontWeight: FontWeight.w500,
-            letterSpacing: 0.02,
+            letterSpacing: 0.2,
             color: p.ink3,
           ),
         ),
@@ -301,37 +305,26 @@ class _Hero extends StatelessWidget {
               fontSize: Fs.x2xl,
               height: Lh.tight,
               fontWeight: FontWeight.w600,
-              letterSpacing: -0.015,
+              letterSpacing: -0.5,
               color: p.ink,
             ),
           ),
         ),
-        const SizedBox(height: Sp.x3),
-        // A `Wrap` rather than a `Row`: at a 2.0 text scale the streak pill can
-        // outgrow the line, and a second run is the graceful answer where a
-        // `Row` would paint the overflow stripe.
-        Wrap(
-          spacing: Sp.x2,
-          runSpacing: Sp.x2,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            _Pill(
-              icon: Ic.flame,
-              value: '${vm.streak}',
-              unit: context.t('home.streakUnit'),
+        // The streak lives in the Today ledger directly below; repeating it
+        // here as a second badge put the same figure twice in the top fold.
+        // Only an overdue warning stays in the hero, where it explains the cue.
+        if (vm.overdue > 0) ...<Widget>[
+          const SizedBox(height: Sp.x2),
+          Text(
+            context.t('stats.overdueCount', {'n': vm.overdue}),
+            style: TextStyle(
+              fontFamily: Fonts.mono,
+              fontSize: Fs.xs,
+              height: Lh.snug,
+              color: p.warn,
             ),
-            if (vm.overdue > 0)
-              Text(
-                context.t('stats.overdueCount', {'n': vm.overdue}),
-                style: TextStyle(
-                  fontFamily: Fonts.mono,
-                  fontSize: Fs.xs,
-                  height: Lh.snug,
-                  color: p.warn,
-                ),
-              ),
-          ],
-        ),
+          ),
+        ],
       ],
     );
 
@@ -361,60 +354,297 @@ class _Hero extends StatelessWidget {
   }
 }
 
-/// A small tinted pill: icon, figure, unit. Used for the streak.
-class _Pill extends StatelessWidget {
-  const _Pill({required this.icon, required this.value, required this.unit});
-
-  final String icon;
-  final String value;
-  final String unit;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: Sp.x2, vertical: Sp.x1),
-      decoration: BoxDecoration(
-        color: p.accentSoft,
-        borderRadius: R.borderSm,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          LexIcon(icon, size: 14, color: p.accentInk),
-          const SizedBox(width: Sp.x1),
-          Text(
-            value,
-            style: TextStyle(
-              fontFamily: Fonts.mono,
-              fontSize: Fs.sm,
-              height: Lh.tight,
-              fontWeight: FontWeight.w600,
-              color: p.accentInk,
-            ),
-          ),
-          const SizedBox(width: Sp.x1),
-          Text(
-            unit,
-            style: TextStyle(fontSize: Fs.xs, height: Lh.tight, color: p.accentInk),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /* ------------------------------------------------------------------ */
 /* Today: the goal, then the two headline figures                       */
 /* ------------------------------------------------------------------ */
 
-/// The three things "today" means, as rows of one hairline list.
-///
-/// The old arrangement was a centred ring in a card twice the width of its two
-/// neighbours, with `IntrinsicHeight` stretching all three to the ring's height
-/// — so the two figures were half empty and the ring floated in 75% dead width.
-/// A row per fact needs no other row to agree with it: each is as tall as its
-/// own content, and they align because they share a left edge, not a height.
+/// Today's three metrics: a 3-column hairline ledger on wide screens so the
+/// numbers sit together without an 800dp horizontal gulf, collapsing to the
+/// airy hairline list on phones and narrow windows.
+class _TodayBand extends StatelessWidget {
+  const _TodayBand({required this.vm});
+
+  final HomeViewModel vm;
+
+  static const double _kLedgerBreakpoint = 760;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        if (constraints.maxWidth < _kLedgerBreakpoint) {
+          return _ListBlock(
+            title: context.t('home.todayTitle'),
+            children: _todayRows(context, vm),
+          );
+        }
+        final Palette p = Palette.of(context);
+        final bool done = vm.reached;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            SectionTitle(label: context.t('home.todayTitle')),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Sp.x6),
+              child: Container(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: p.line),
+                    bottom: BorderSide(color: p.line),
+                  ),
+                ),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Expanded(
+                        flex: 5,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            0,
+                            Sp.x4,
+                            Sp.x5,
+                            Sp.x4,
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              Ring(
+                                value: vm.goalPct,
+                                max: 1,
+                                size: 52,
+                                stroke: 5,
+                                children: <Widget>[
+                                  Text(
+                                    '${vm.today}',
+                                    style: TextStyle(
+                                      fontFamily: Fonts.mono,
+                                      fontSize: Fs.md,
+                                      height: Lh.title,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: const <FontFeature>[
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      color: p.ink,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(width: Sp.x4),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Row(
+                                      children: <Widget>[
+                                        Flexible(
+                                          child: Text(
+                                            context.t('home.todayGoal'),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: Fs.xs,
+                                              height: Lh.tight,
+                                              fontWeight: FontWeight.w600,
+                                              letterSpacing: 0.25,
+                                              color: p.ink3,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: Sp.x2),
+                                        Text(
+                                          '/ ${vm.goal}',
+                                          style: TextStyle(
+                                            fontFamily: Fonts.mono,
+                                            fontSize: Fs.xs,
+                                            height: Lh.tight,
+                                            color: p.ink3,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: Sp.x1),
+                                    Text(
+                                      done
+                                          ? context.t('home.goalDone')
+                                          : context.t('home.goalRemaining', {
+                                              'n': vm.remaining,
+                                            }),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: Fs.md,
+                                        height: Lh.snug,
+                                        fontWeight: FontWeight.w500,
+                                        color: done ? p.accent : p.ink,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      VerticalDivider(width: 1, thickness: 1, color: p.line),
+                      Expanded(
+                        flex: 3,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Sp.x5,
+                            vertical: Sp.x4,
+                          ),
+                          child: _LedgerMetric(
+                            label: context.t('stats.streak'),
+                            value: '${vm.streak}',
+                            sub: context.t('home.streakUnit'),
+                            accent: vm.streak > 0 ? p.accent : null,
+                          ),
+                        ),
+                      ),
+                      VerticalDivider(width: 1, thickness: 1, color: p.line),
+                      Expanded(
+                        flex: 3,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            Sp.x5,
+                            Sp.x4,
+                            0,
+                            Sp.x4,
+                          ),
+                          child: _LedgerMetric(
+                            label: context.t('stats.mastered'),
+                            value: '${vm.masteryPct}%',
+                            sub: '${vm.mastered} / ${vm.total}',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// One column in the desktop Today ledger: caption, serif figure, quiet note.
+class _LedgerMetric extends StatelessWidget {
+  const _LedgerMetric({
+    required this.label,
+    required this.value,
+    required this.sub,
+    this.accent,
+  });
+
+  final String label;
+  final String value;
+  final String sub;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final Palette p = Palette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: Fs.xs,
+            height: Lh.tight,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.25,
+            color: p.ink3,
+          ),
+        ),
+        const SizedBox(height: Sp.x1),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: <Widget>[
+            Text(
+              value,
+              style: TextStyle(
+                fontFamily: Fonts.display,
+                fontSize: Fs.xl,
+                height: Lh.tight,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.3,
+                fontFeatures: const <FontFeature>[
+                  FontFeature.tabularFigures(),
+                ],
+                color: accent ?? p.ink,
+              ),
+            ),
+            const SizedBox(width: Sp.x2),
+            Flexible(
+              child: Text(
+                sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: Fs.xs,
+                  height: Lh.snug,
+                  color: p.ink3,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Side-by-side layout for the 7-day rhythm and library list on wide windows,
+/// keeping the sparkline to a crisp editorial measure and lifting the libraries
+/// above the fold. Stacks vertically below [_kSplitBreakpoint].
+class _LowerSplit extends StatelessWidget {
+  const _LowerSplit({required this.left, required this.right});
+
+  final Widget left;
+  final Widget right;
+
+  static const double _kSplitBreakpoint = 880;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        if (constraints.maxWidth < _kSplitBreakpoint) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              left,
+              const SizedBox(height: Sp.x2),
+              right,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(flex: 6, child: left),
+            Expanded(flex: 5, child: right),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The three things "today" means, as rows of one hairline list (phone/narrow).
 List<Widget> _todayRows(BuildContext context, HomeViewModel vm) {
   final p = Palette.of(context);
   final bool done = vm.reached;
@@ -506,7 +736,7 @@ List<Widget> _todayRows(BuildContext context, HomeViewModel vm) {
         icon: Ic.target,
         label: context.t('stats.mastered'),
         value: '${vm.masteryPct}%',
-        sub: context.t('stats.masteryShare', {'n': vm.masteryPct}),
+        sub: '${vm.mastered} / ${vm.total}',
       ),
     ),
   ];
@@ -843,7 +1073,7 @@ class _Spark extends StatelessWidget {
                             fontWeight:
                                 bar.isToday ? FontWeight.w600 : FontWeight.w400,
                             color: bar.count == 0
-                                ? p.ink4
+                                ? p.ink3
                                 : bar.isToday
                                     ? p.accent
                                     : p.ink2,
@@ -853,23 +1083,26 @@ class _Spark extends StatelessWidget {
                         Expanded(
                           child: Align(
                             alignment: Alignment.bottomCenter,
-                            child: FractionallySizedBox(
-                              widthFactor: 1,
-                              // A zero day still draws a stub, so the strip reads
-                              // as a track with a quiet day in it rather than as a
-                              // gap in the layout.
-                              heightFactor: bar.count == 0
-                                  ? 0.06
-                                  : (bar.count / max).clamp(0.10, 1.0),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: bar.count == 0
-                                      ? p.surfaceSunken
-                                      : bar.isToday
-                                          ? p.accent
-                                          : p.accentSoft,
-                                  borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular(R.xs),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 40),
+                              child: FractionallySizedBox(
+                                widthFactor: 1,
+                                // A zero day still draws a stub, so the strip reads
+                                // as a track with a quiet day in it rather than as a
+                                // gap in the layout.
+                                heightFactor: bar.count == 0
+                                    ? 0.06
+                                    : (bar.count / max).clamp(0.10, 1.0),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: bar.count == 0
+                                        ? p.surfaceSunken
+                                        : bar.isToday
+                                            ? p.accent
+                                            : p.accentSoft,
+                                    borderRadius: BorderRadius.vertical(
+                                      top: Radius.circular(R.xs),
+                                    ),
                                   ),
                                 ),
                               ),

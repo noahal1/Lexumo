@@ -185,20 +185,18 @@ class _StatsPageState extends State<StatsPage> {
                       (context.t('stats.allReviews'), '${vm.allReviews}'),
                     ],
                   )
-                : Padding(
-                    padding: const EdgeInsets.only(top: Sp.x4, bottom: Sp.x2),
-                    child: EmptyState(
-                      icon: Ic.cards,
-                      title: context.t('stats.noReviews'),
-                      text: context.t('stats.noReviewsHint'),
-                      action: vm.canNavigate
-                          ? LexButton(
-                              label: context.t('stats.startReviewing'),
-                              kind: BtnKind.primary,
-                              onPressed: vm.goToFlashcards,
-                            )
-                          : null,
-                    ),
+                : EmptyState(
+                    icon: Ic.cards,
+                    title: context.t('stats.noReviews'),
+                    text: context.t('stats.noReviewsHint'),
+                    compact: true,
+                    action: vm.canNavigate
+                        ? LexButton(
+                            label: context.t('stats.startReviewing'),
+                            kind: BtnKind.primary,
+                            onPressed: vm.goToFlashcards,
+                          )
+                        : null,
                   ),
           ),
           _Split(children: [
@@ -220,13 +218,11 @@ class _StatsPageState extends State<StatsPage> {
                         ],
                       ],
                     )
-                  : Padding(
-                      padding: const EdgeInsets.only(top: Sp.x4, bottom: Sp.x2),
-                      child: EmptyState(
-                        icon: Ic.quiz,
-                        title: context.t('stats.noGrades'),
-                        text: context.t('stats.noGradesHint'),
-                      ),
+                  : EmptyState(
+                      icon: Ic.quiz,
+                      title: context.t('stats.noGrades'),
+                      text: context.t('stats.noGradesHint'),
+                      compact: true,
                     ),
             ),
             _HeadCard(
@@ -244,18 +240,26 @@ class _StatsPageState extends State<StatsPage> {
         return PageShell(
           wide: true,
           controller: widget.controller,
-          children: _stacked(blocks),
+          children: _stacked(Palette.of(context), blocks),
         );
       },
     );
   }
 }
 
-/// Join [blocks] with the dashboard's vertical rhythm (`.dash` gap).
-List<Widget> _stacked(List<Widget> blocks) {
+/// Join [blocks] with hairline rules so each band of the stats ledger reads as
+/// its own section without wrapping everything in card boxes.
+List<Widget> _stacked(Palette p, List<Widget> blocks) {
   final out = <Widget>[];
   for (var i = 0; i < blocks.length; i++) {
-    if (i > 0) out.add(const SizedBox(height: Sp.x5));
+    if (i > 0) {
+      out.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: Sp.x5),
+          child: Container(height: 1, color: p.line),
+        ),
+      );
+    }
     out.add(blocks[i]);
   }
   return out;
@@ -315,7 +319,7 @@ class _HeadCard extends StatelessWidget {
             fontSize: Fs.md,
             height: Lh.tight,
             fontWeight: FontWeight.w600,
-            letterSpacing: -0.005,
+            letterSpacing: -0.1,
             color: p.ink,
           ),
         ),
@@ -407,6 +411,7 @@ class _Split extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < _kSplitBreakpoint) {
@@ -414,7 +419,10 @@ class _Split extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               children[0],
-              const SizedBox(height: Sp.x5),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: Sp.x5),
+                child: Container(height: 1, color: p.line),
+              ),
               children[1],
             ],
           );
@@ -423,9 +431,19 @@ class _Split extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: children[0]),
-              const SizedBox(width: Sp.x5),
-              Expanded(child: children[1]),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: Sp.x6),
+                  child: children[0],
+                ),
+              ),
+              VerticalDivider(width: 1, thickness: 1, color: p.line),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: Sp.x6),
+                  child: children[1],
+                ),
+              ),
             ],
           ),
         );
@@ -667,11 +685,12 @@ class _Retention extends StatelessWidget {
             Text(
               retention == null ? '—' : '$retention%',
               style: TextStyle(
-                fontFamily: Fonts.mono,
+                fontFamily: Fonts.display,
                 fontSize: Fs.x2xl,
                 height: Lh.display,
                 fontWeight: FontWeight.w600,
-                letterSpacing: -0.02,
+                letterSpacing: -0.5,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
                 color: retention == null ? p.ink4 : p.accent,
               ),
             ),

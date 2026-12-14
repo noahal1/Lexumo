@@ -178,32 +178,49 @@ class _ProfilePageState extends State<ProfilePage> {
         final vm = _vm;
         return PageShell(
           controller: widget.controller,
-          children: _stacked(<Widget>[
-            _Identity(
-              email: context.syncStatus?.email ?? '',
-              listCount: vm.listCount,
-              onSignIn: _openSignIn,
+          children: <Widget>[
+            Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: ConstrainedBox(
+                // A single-column personal screen stops reading as one form
+                // past ~720dp: the three figures drift hundreds of pixels apart
+                // and row chevrons land across an empty desk from their labels.
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: _stacked(<Widget>[
+                    _Identity(
+                      email: context.syncStatus?.email ?? '',
+                      listCount: vm.listCount,
+                      onSignIn: _openSignIn,
+                    ),
+                    _FigureRow(
+                      today: vm.today,
+                      streak: vm.streak,
+                      total: vm.total,
+                    ),
+                    _ActionList(
+                      onImport: _import,
+                      onSettings: _openSettings,
+                      importBusy: _busy,
+                    ),
+                    // "About" is a flat row like the two above it — keeping the
+                    // three together lets them read as one run of destinations.
+                    // The desktop notice is an aside in a box, not a
+                    // destination; last, so it cannot split that run the way it
+                    // did between the rows and here.
+                    _AboutRow(
+                      version:
+                          context.updateState?.current?.name.toString() ?? '—',
+                      onTap: _showAbout,
+                    ),
+                    _DesktopCard(onTap: () => _showReleases()),
+                  ]),
+                ),
+              ),
             ),
-            _FigureRow(
-              today: vm.today,
-              streak: vm.streak,
-              total: vm.total,
-            ),
-            _ActionList(
-              onImport: _import,
-              onSettings: _openSettings,
-              importBusy: _busy,
-            ),
-            // "About" is a flat row like the two above it — keeping the three
-            // together lets them read as one run of destinations. The desktop
-            // notice is an aside in a box, not a destination; last, so it
-            // cannot split that run the way it did between the rows and here.
-            _AboutRow(
-              version: context.updateState?.current?.name.toString() ?? '—',
-              onTap: _showAbout,
-            ),
-            _DesktopCard(onTap: () => _showReleases()),
-          ]),
+          ],
         );
       },
     );
@@ -360,61 +377,72 @@ class _Identity extends StatelessWidget {
         ? email
         : context.t('settings.syncStatusSignedOut');
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: <Widget>[
-        _Avatar(
-          initial: title.characters.first.toUpperCase(),
-          signedIn: signedIn,
-        ),
-        const SizedBox(width: Sp.x4),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: Fonts.ui,
-                  fontSize: Fs.xl,
-                  height: Lh.tight,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.01,
-                  color: p.ink,
-                ),
+    final Widget signInButton = LexButton(
+      label: context.t('settings.syncSignIn'),
+      kind: BtnKind.primary,
+      size: BtnSize.sm,
+      onPressed: onSignIn,
+    );
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool inlineAction = !signedIn && constraints.maxWidth >= 480;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            _Avatar(
+              initial: title.characters.first.toUpperCase(),
+              signedIn: signedIn,
+            ),
+            const SizedBox(width: Sp.x4),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: Fonts.ui,
+                      fontSize: Fs.xl,
+                      height: Lh.tight,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.3,
+                      color: p.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: Fonts.ui,
+                      fontSize: Fs.sm,
+                      height: Lh.snug,
+                      color: p.ink3,
+                    ),
+                  ),
+                  // Signed out used to say only "未登录" and leave the way back
+                  // in a settings section two taps away. On phones the button
+                  // sits under the subtitle; on wide screens it moves to the
+                  // right edge of the identity row so the header stays compact.
+                  if (!signedIn && !inlineAction) ...<Widget>[
+                    const SizedBox(height: Sp.x3),
+                    signInButton,
+                  ],
+                ],
               ),
-              const SizedBox(height: 3),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: Fonts.ui,
-                  fontSize: Fs.sm,
-                  height: Lh.snug,
-                  color: p.ink3,
-                ),
-              ),
-              // Signed out used to say only "未登录" and leave the way back in
-              // a settings section two taps away. The first-run gate already
-              // owns that flow; a small primary button here puts it where the
-              // identity itself is, which is where a reader looks for it.
-              if (!signedIn) ...<Widget>[
-                const SizedBox(height: Sp.x3),
-                LexButton(
-                  label: context.t('settings.syncSignIn'),
-                  kind: BtnKind.primary,
-                  size: BtnSize.sm,
-                  onPressed: onSignIn,
-                ),
-              ],
+            ),
+            if (inlineAction) ...<Widget>[
+              const SizedBox(width: Sp.x4),
+              signInButton,
             ],
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -514,7 +542,7 @@ class _FigureRow extends StatelessWidget {
                       fontSize: Fs.x2xl,
                       height: Lh.none,
                       fontWeight: FontWeight.w600,
-                      letterSpacing: -0.02,
+                      letterSpacing: -0.5,
                       fontFeatures: const <FontFeature>[
                         FontFeature.tabularFigures(),
                       ],
@@ -720,64 +748,76 @@ class _DesktopCardState extends State<_DesktopCard> {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: Sp.x4, vertical: Sp.x4),
-          decoration: BoxDecoration(
-            color: _hover ? p.surfaceHover : p.surface,
-            borderRadius: R.borderLg,
-            border: Border.all(color: p.line),
-          ),
-          child: Row(
-            children: <Widget>[
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: p.accentSoft,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: LexIcon(Ic.monitor, size: 22, color: p.accentInk),
+    return KeyFocus(
+      label: context.t('profile.desktopTitle'),
+      onActivate: widget.onTap,
+      builder: (bool focused) => MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedContainer(
+            duration: Motion.dur1,
+            curve: Motion.ease,
+            padding: const EdgeInsets.symmetric(
+              horizontal: Sp.x4,
+              vertical: Sp.x4,
+            ),
+            decoration: BoxDecoration(
+              color: _hover ? p.surfaceHover : p.surface,
+              borderRadius: R.borderLg,
+              border: Border.all(
+                color: focused ? p.accent : p.line,
+                width: focused ? 2 : 1,
               ),
-              const SizedBox(width: Sp.x4),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      context.t('profile.desktopTitle'),
-                      style: TextStyle(
-                        fontFamily: Fonts.ui,
-                        fontSize: Fs.base,
-                        height: Lh.snug,
-                        fontWeight: FontWeight.w600,
-                        color: p.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      context.t('profile.desktopBody'),
-                      style: TextStyle(
-                        fontFamily: Fonts.ui,
-                        fontSize: Fs.sm,
-                        height: Lh.snug,
-                        color: p.ink3,
-                      ),
-                    ),
-                  ],
+            ),
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: p.accentSoft,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: LexIcon(Ic.monitor, size: 22, color: p.accentInk),
                 ),
-              ),
-              const SizedBox(width: Sp.x3),
-              LexIcon(Ic.chevronRight, size: 16, color: p.ink4),
-            ],
+                const SizedBox(width: Sp.x4),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        context.t('profile.desktopTitle'),
+                        style: TextStyle(
+                          fontFamily: Fonts.ui,
+                          fontSize: Fs.base,
+                          height: Lh.snug,
+                          fontWeight: FontWeight.w600,
+                          color: p.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        context.t('profile.desktopBody'),
+                        style: TextStyle(
+                          fontFamily: Fonts.ui,
+                          fontSize: Fs.sm,
+                          height: Lh.snug,
+                          color: p.ink3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: Sp.x3),
+                LexIcon(Ic.chevronRight, size: 16, color: p.ink4),
+              ],
+            ),
           ),
         ),
       ),

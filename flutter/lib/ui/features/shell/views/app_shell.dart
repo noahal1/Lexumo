@@ -728,6 +728,12 @@ class _Sidebar extends StatelessWidget {
             ),
             ...navItems,
             const Spacer(),
+            // Quiet hairline separating navigation from the utility strip —
+            // the same stone divider the collapsed rail capsule already draws.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Sp.x2, 0, Sp.x2, Sp.x3),
+              child: Container(height: 1, color: p.frameLine),
+            ),
             // The streak/review figures used to sit here as a card too. They
             // are the home and stats pages' own subject — repeating them in
             // permanent chrome made three screens claim the same numbers. The
@@ -738,7 +744,10 @@ class _Sidebar extends StatelessWidget {
             // to spare. (The collapsed capsule stacks them instead — see the
             // rail branch above, where 44dp touch targets cannot share a 64dp
             // slot.) One list, two axes, so the buttons cannot drift apart.
-            Row(children: footerButtons),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Sp.x1),
+              child: Row(children: footerButtons),
+            ),
           ],
         ),
       ),
@@ -786,7 +795,9 @@ class _NavItemState extends State<_NavItem> {
     // running build confirmed it disappears. The azurite-soft fill is the same
     // move the segmented control and the list tabs already make, so the shell
     // marks a selection the way the rest of the app does.
-    final bg = active ? p.frameAccentSoft : (_hover ? p.frame2 : Colors.transparent);
+    final bg = active
+        ? p.frameAccentSoft
+        : (_hover ? p.frame2 : fadeFrom(p.frame2));
     final fg = active ? p.frameInk : (_hover ? p.frameInk : p.frameInk2);
     final iconColor = active || _hover ? p.frameAccent : p.frameInk3;
 
@@ -811,13 +822,19 @@ class _NavItemState extends State<_NavItem> {
           ),
           if (widget.badge != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: Sp.x1, vertical: 1),
-              decoration: BoxDecoration(color: p.frame3, borderRadius: R.border2xs),
+              padding: const EdgeInsets.symmetric(horizontal: Sp.x2, vertical: 2),
+              decoration: BoxDecoration(
+                color: active ? p.frame2 : p.frame3,
+                borderRadius: R.borderPill,
+              ),
               child: Text(
                 '${widget.badge}',
                 style: TextStyle(
+                  fontFamily: Fonts.mono,
                   fontSize: Fs.xs,
-                  color: p.frameInk2,
+                  height: Lh.none,
+                  fontWeight: FontWeight.w500,
+                  color: active ? p.frameAccent : p.frameInk2,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
@@ -842,12 +859,14 @@ class _NavItemState extends State<_NavItem> {
                 ? '${context.t(widget.item.labelKey)}  (Ctrl+${widget.item.index + 1})'
                 : '',
             waitDuration: const Duration(milliseconds: 600),
-            child: Container(
+            child: AnimatedContainer(
+              duration: Motion.dur1,
+              curve: Motion.ease,
               height: _rowH,
-              padding: EdgeInsets.symmetric(horizontal: Sp.x3),
+              padding: const EdgeInsets.symmetric(horizontal: Sp.x3),
               // A capsule, like every other selected thing in the app. The
-              // pill is the system's word for "this one", so the sidebar's
-              // current page wears one rather than a soft-cornered tile.
+              // tinted pill + azurite icon + medium ink carry the active state
+              // on their own without an extra edge bar fighting the pill curve.
               decoration: BoxDecoration(
                 color: bg,
                 borderRadius: R.borderPill,
@@ -856,26 +875,9 @@ class _NavItemState extends State<_NavItem> {
                   width: focused ? 2 : 1,
                 ),
               ),
-              child: Stack(
+              child: Align(
                 alignment: Alignment.centerLeft,
-                children: [
-                  row,
-                  // The azurite hairline that marks the current page. It hangs
-                  // in the row's own left padding rather than over the row's
-                  // fill, so the mark and the fill do not read as one shape.
-                  if (active)
-                    Positioned(
-                      left: -Sp.x3,
-                      child: Container(
-                        width: 2,
-                        height: 18,
-                        decoration: BoxDecoration(
-                          color: p.frameAccent,
-                          borderRadius: const BorderRadius.horizontal(right: Radius.circular(R.x2xs)),
-                        ),
-                      ),
-                    ),
-                ],
+                child: row,
               ),
             ),
           ),

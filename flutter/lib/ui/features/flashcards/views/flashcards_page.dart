@@ -990,18 +990,16 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
-        // The reference design's overline: what the term is, in one quiet
-        // caps line — the part of speech when the entry has one, the
-        // language label when it does not.
+        // Quiet context caption: the part of speech (kept in natural case so
+        // `n.` / `adj.` are not shouted as `N.` / `ADJ.`) or language label.
         Text(
-          ((word.pos?.isNotEmpty ?? false) ? word.pos! : t('flashcards.termLang'))
-              .toUpperCase(),
+          (word.pos?.isNotEmpty ?? false) ? word.pos! : t('flashcards.termLang'),
           style: TextStyle(
-            fontFamily: Fonts.mono,
             fontSize: Fs.xs,
             height: Lh.tight,
-            letterSpacing: 1.6,
-            color: p.ink4,
+            fontWeight: FontWeight.w500,
+            letterSpacing: 0.2,
+            color: p.ink3,
           ),
         ),
         const SizedBox(height: Sp.x3),
@@ -1013,7 +1011,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
             fontSize: termSize,
             height: Lh.title,
             fontWeight: FontWeight.w600,
-            letterSpacing: -0.02,
+            letterSpacing: -0.6,
             color: p.ink,
           ),
         ),
@@ -1024,7 +1022,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
           style: TextStyle(
             fontSize: Fs.sm,
             height: Lh.snug,
-            color: p.ink4,
+            color: p.ink3,
           ),
         ),
       ],
@@ -1051,13 +1049,13 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
         Text(
-          t('flashcards.meaningOverline').toUpperCase(),
+          t('flashcards.meaningOverline'),
           style: TextStyle(
-            fontFamily: Fonts.mono,
             fontSize: Fs.xs,
             height: Lh.tight,
-            letterSpacing: 1.6,
-            color: p.ink4,
+            fontWeight: FontWeight.w500,
+            letterSpacing: 0.2,
+            color: p.ink3,
           ),
         ),
         const SizedBox(height: Sp.x3),
@@ -1069,7 +1067,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
             fontSize: size,
             height: Lh.title,
             fontWeight: FontWeight.w600,
-            letterSpacing: -0.01,
+            letterSpacing: -0.4,
             color: p.ink,
           ),
         ),
@@ -1077,7 +1075,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
         Text(
           t('flashcards.tapToReveal'),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: Fs.sm, height: Lh.snug, color: p.ink4),
+          style: TextStyle(fontSize: Fs.sm, height: Lh.snug, color: p.ink3),
         ),
       ],
     );
@@ -1142,7 +1140,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
             fontSize: termEmphasis ? termSize : Fs.lg,
             height: termEmphasis ? Lh.title : Lh.tight,
             fontWeight: termEmphasis ? FontWeight.w600 : null,
-            letterSpacing: termEmphasis ? -0.02 : -0.01,
+            letterSpacing: termEmphasis ? -0.5 : -0.2,
             color: termEmphasis ? p.ink : p.ink2,
           ),
         ),
@@ -1402,7 +1400,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
             style: TextStyle(
               fontSize: Fs.sm,
               fontWeight: FontWeight.w600,
-              letterSpacing: 0.04,
+              letterSpacing: 0.25,
               color: Palette.of(context).ink3,
             ),
           ),

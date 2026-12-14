@@ -130,7 +130,7 @@ ThemeData buildTheme(Palette p) {
       color: p.ink3,
       height: Lh.tight,
       weight: FontWeight.w500,
-      letterSpacing: 0.04,
+      letterSpacing: 0.25,
     ),
   );
 
@@ -218,7 +218,7 @@ ThemeData buildTheme(Palette p) {
         horizontal: Sp.x3,
         vertical: Sp.x2 + 2,
       ),
-      hintStyle: _style(size: Fs.base, color: p.ink4, height: Lh.body),
+      hintStyle: _style(size: Fs.base, color: p.ink3, height: Lh.body),
       labelStyle: _style(size: Fs.sm, color: p.ink3, height: Lh.tight),
       border: InputBorder.none,
       enabledBorder: InputBorder.none,
