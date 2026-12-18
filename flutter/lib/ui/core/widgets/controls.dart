@@ -112,9 +112,11 @@ class LexButton extends StatefulWidget {
     this.kind = BtnKind.normal,
     this.size = BtnSize.md,
     this.icon,
+    this.iconBuilder,
     this.block = false,
     this.trailing,
     this.busy = false,
+    this.active = false,
   });
 
   final String label;
@@ -122,6 +124,10 @@ class LexButton extends StatefulWidget {
   final BtnKind kind;
   final BtnSize size;
   final String? icon;
+
+  /// Optional custom leading glyph (for example an animated [SpeakingIcon])
+  /// that receives the button's resolved foreground colour.
+  final Widget Function(Color color)? iconBuilder;
   final bool block;
   final Widget? trailing;
 
@@ -129,6 +135,10 @@ class LexButton extends StatefulWidget {
   /// It deliberately does *not* dim (that is what [onPressed] == null means),
   /// so an in-flight action still reads as the active thing on the screen.
   final bool busy;
+
+  /// Highlights a quiet/ghost/normal button in the accent tint while its
+  /// ongoing action (such as audio playback) is active.
+  final bool active;
 
   @override
   State<LexButton> createState() => _LexButtonState();
@@ -148,33 +158,41 @@ class _LexButtonState extends State<LexButton> {
     final p = Palette.of(context);
     final enabled = widget.onPressed != null;
 
-    final (Color bg, Color fg, Color line) = switch (widget.kind) {
-      BtnKind.normal => (
-          _hover ? p.surfaceHover : p.surface,
-          p.ink,
-          p.lineStrong,
-        ),
-      BtnKind.primary => (
-          _hover ? p.accentHover : p.accent,
-          p.onAccent,
-          Colors.transparent,
-        ),
-      BtnKind.ghost => (
-          _hover ? p.surfaceHover : fadeFrom(p.surfaceHover),
-          _hover ? p.ink : p.ink2,
-          Colors.transparent,
-        ),
-      BtnKind.quiet => (
-          _hover ? p.surfaceHover : fadeFrom(p.surfaceHover),
-          _hover ? p.ink : p.ink3,
-          Colors.transparent,
-        ),
-      BtnKind.danger => (
-          _hover ? p.dangerSoft : fadeFrom(p.dangerSoft),
-          p.danger,
-          p.danger,
-        ),
-    };
+    final (Color bg, Color fg, Color line) = widget.active &&
+            widget.kind != BtnKind.primary &&
+            widget.kind != BtnKind.danger
+        ? (
+            p.accentSoft,
+            p.accentInk,
+            p.accent.withValues(alpha: 0.45),
+          )
+        : switch (widget.kind) {
+            BtnKind.normal => (
+                _hover ? p.surfaceHover : p.surface,
+                p.ink,
+                p.lineStrong,
+              ),
+            BtnKind.primary => (
+                _hover ? p.accentHover : p.accent,
+                p.onAccent,
+                Colors.transparent,
+              ),
+            BtnKind.ghost => (
+                _hover ? p.surfaceHover : fadeFrom(p.surfaceHover),
+                _hover ? p.ink : p.ink2,
+                Colors.transparent,
+              ),
+            BtnKind.quiet => (
+                _hover ? p.surfaceHover : fadeFrom(p.surfaceHover),
+                _hover ? p.ink : p.ink3,
+                Colors.transparent,
+              ),
+            BtnKind.danger => (
+                _hover ? p.dangerSoft : fadeFrom(p.dangerSoft),
+                p.danger,
+                p.danger,
+              ),
+          };
 
     // The design height is a mouse measurement. A fingertip cannot reliably hit
     // a 32px button, and a row of three of them is where the wrong word gets
@@ -199,6 +217,7 @@ class _LexButtonState extends State<LexButton> {
     // A busy button keeps its colours and its label; only the leading glyph
     // is swapped for a spinner and every activation path is closed.
     final canActivate = enabled && !widget.busy;
+    final bool iconOnly = widget.label.isEmpty && widget.trailing == null;
     final content = Row(
       mainAxisSize: widget.block ? MainAxisSize.max : MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -209,19 +228,23 @@ class _LexButtonState extends State<LexButton> {
             height: fontSize,
             child: CircularProgressIndicator(strokeWidth: 2, color: fg),
           ),
-          const SizedBox(width: Sp.x2),
+          if (widget.label.isNotEmpty) const SizedBox(width: Sp.x2),
+        ] else if (widget.iconBuilder != null) ...[
+          widget.iconBuilder!(fg),
+          if (widget.label.isNotEmpty) const SizedBox(width: Sp.x2),
         ] else if (widget.icon != null) ...[
           LexIcon(widget.icon!, size: 16, color: fg),
-          const SizedBox(width: Sp.x2),
+          if (widget.label.isNotEmpty) const SizedBox(width: Sp.x2),
         ],
-        Flexible(
-          child: Text(
-            widget.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w500, color: fg),
+        if (widget.label.isNotEmpty)
+          Flexible(
+            child: Text(
+              widget.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w500, color: fg),
+            ),
           ),
-        ),
         if (widget.trailing != null) ...[
           const SizedBox(width: Sp.x1),
           widget.trailing!,
@@ -257,7 +280,10 @@ class _LexButtonState extends State<LexButton> {
                 duration: Motion.dur1,
                 curve: Motion.ease,
                 height: height,
-                padding: EdgeInsets.symmetric(horizontal: padH),
+                constraints: iconOnly ? BoxConstraints(minWidth: height) : null,
+                padding: iconOnly
+                    ? EdgeInsets.zero
+                    : EdgeInsets.symmetric(horizontal: padH),
                 decoration: BoxDecoration(
                   color: bg,
                   // Every button is a capsule. The page's reading surface is

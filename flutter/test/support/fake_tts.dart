@@ -18,19 +18,31 @@ import 'package:lexumo/data/services/tts.dart';
 
 /// Records nothing, fails nothing, needs no platform channel.
 class SilentTtsEngine implements TtsEngine {
-  SilentTtsEngine({this.initOk = true, List<VoiceInfo>? voices})
-      : _voices = voices ?? const <VoiceInfo>[];
+  SilentTtsEngine({
+    this.initOk = true,
+    List<VoiceInfo>? voices,
+    this.autoComplete = true,
+  }) : _voices = voices ?? const <VoiceInfo>[];
 
   /// What [init] answers. `false` models a phone with no speech engine.
   final bool initOk;
   final List<VoiceInfo> _voices;
 
+  /// When true (the default), [speak] fires [onDone] immediately so pages with
+  /// playing animations settle cleanly under `pumpAndSettle`. Tests that want
+  /// to inspect the mid-playback UI pass `false` and call [finish] manually.
+  final bool autoComplete;
+
   int initCalls = 0;
   final List<String> spoken = <String>[];
   int stopCalls = 0;
+  VoidCallback? _onDone;
 
   @override
-  set onDone(VoidCallback? callback) {}
+  set onDone(VoidCallback? callback) => _onDone = callback;
+
+  /// Pretends the current utterance finished.
+  void finish() => _onDone?.call();
 
   @override
   Future<bool> init() async {
@@ -51,7 +63,10 @@ class SilentTtsEngine implements TtsEngine {
   Future<void> setVoice(VoiceInfo? voice) async {}
 
   @override
-  Future<void> speak(String text) async => spoken.add(text);
+  Future<void> speak(String text) async {
+    spoken.add(text);
+    if (autoComplete) _onDone?.call();
+  }
 
   @override
   Future<void> stop() async => stopCalls++;
@@ -62,8 +77,14 @@ Speech silentSpeech({
   bool initOk = true,
   List<VoiceInfo>? voices,
   SilentTtsEngine? engine,
+  bool autoComplete = true,
 }) =>
     Speech(
-      engine: engine ?? SilentTtsEngine(initOk: initOk, voices: voices),
+      engine: engine ??
+          SilentTtsEngine(
+            initOk: initOk,
+            voices: voices,
+            autoComplete: autoComplete,
+          ),
       delay: (Duration _) async {},
     );

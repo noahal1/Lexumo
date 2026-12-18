@@ -206,7 +206,7 @@ class _UpdateBodyState extends State<_UpdateBody> {
                   fontFamily: Fonts.mono,
                   fontSize: Fs.xs,
                   height: Lh.tight,
-                  color: p.ink4,
+                  color: p.ink3,
                 ),
               ),
           ],

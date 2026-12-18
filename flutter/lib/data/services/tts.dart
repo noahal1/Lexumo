@@ -109,13 +109,34 @@ class FlutterTtsEngine implements TtsEngine {
   final TargetPlatform _platform;
   VoidCallback? _onDone;
 
+  /// True between `speak.onStart` and completion/error/cancel of the current
+  /// utterance. Guards against Android's `QUEUE_FLUSH` firing a stale
+  /// `speak.onCancel` from a *previous* utterance right after the new utterance
+  /// replaced [_onDone].
+  bool _started = false;
+
   @override
   set onDone(VoidCallback? callback) {
     _onDone = callback;
-    _tts.setCompletionHandler(() => _onDone?.call());
-    // A cancel is an end from the caller's point of view: it is how "stop and
-    // move on" resolves the awaiting future.
-    _tts.setCancelHandler(() => _onDone?.call());
+    _tts.setStartHandler(() => _started = true);
+    _tts.setCompletionHandler(() {
+      _started = false;
+      _onDone?.call();
+    });
+    // A cancel is an end only for an utterance that actually started; a stale
+    // cancel emitted by Android QUEUE_FLUSH before the new utterance's onStart
+    // must not terminate the new utterance's playing state prematurely.
+    _tts.setCancelHandler(() {
+      if (!_started) return;
+      _started = false;
+      _onDone?.call();
+    });
+    // An engine error also ends the utterance so the UI never stays stuck in
+    // the speaking state.
+    _tts.setErrorHandler((dynamic _) {
+      _started = false;
+      _onDone?.call();
+    });
   }
 
   /// Whether the engine can actually produce sound.
@@ -218,9 +239,18 @@ class FlutterTtsEngine implements TtsEngine {
 
   @override
   Future<void> speak(String text) async {
+    _started = false;
     try {
-      await _tts.speak(text);
+      final dynamic result = await _tts.speak(text);
+      // Both Android TextToSpeech and the patched Windows WinRT plugin return
+      // `0` when the request was not accepted (e.g. engine not ready), in which
+      // case no `speak.onComplete` will ever arrive.
+      if (result == 0) {
+        _started = false;
+        _onDone?.call();
+      }
     } on PlatformException catch (e) {
+      _started = false;
       // `TtsError` is the plugin telling us the platform has no working
       // engine — it answered a queued speak() with an error instead of
       // parking it forever. That is a fact about the device, not a one-off
@@ -229,6 +259,7 @@ class FlutterTtsEngine implements TtsEngine {
       if (e.code == 'TtsError') rethrow;
       _onDone?.call();
     } catch (_) {
+      _started = false;
       // No engine, or the request was refused. There is nothing actionable to
       // surface mid-card, so speech simply does not happen — same decision the
       // web module made in `speakNative`'s catch.
@@ -238,6 +269,7 @@ class FlutterTtsEngine implements TtsEngine {
 
   @override
   Future<void> stop() async {
+    _started = false;
     try {
       await _tts.stop();
     } catch (_) {}
@@ -328,6 +360,20 @@ class Speech {
   bool _usable = false;
   List<VoiceInfo> _voices = const <VoiceInfo>[];
   final List<VoidCallback> _listeners = <VoidCallback>[];
+  final ValueNotifier<String?> _speaking = ValueNotifier<String?>(null);
+  int _speakToken = 0;
+  _DoneOnce? _activeDone;
+
+  /// The key of the utterance currently playing (e.g. `word:<id>` or
+  /// `settings:testVoice`), or `null` when silent.
+  ///
+  /// Play buttons listen to this so the exact control that started playback
+  /// animates while audio is playing and settles the moment it ends, is
+  /// stopped, or another item takes over.
+  ValueListenable<String?> get speaking => _speaking;
+
+  /// True while any utterance is in flight.
+  bool get isSpeaking => _speaking.value != null;
 
   /// True when a 发音 control should be rendered.
   ///
@@ -402,20 +448,38 @@ class Speech {
   ///
   /// [voiceURI] is the persisted handle; an unknown one falls back to the best
   /// match for [lang] rather than failing, because a voice can be uninstalled
-  /// between runs.
+  /// between runs. [key] identifies the UI control that triggered playback so
+  /// [speaking] highlights that specific button while audio is playing.
   Future<void> speak(
     String text, {
     String? lang,
     double? rate,
     String? voiceURI,
+    String? key,
     VoidCallback? onEnd,
   }) async {
     final trimmed = text.trim();
+    final int token = ++_speakToken;
+    final _DoneOnce? previous = _activeDone;
+    _activeDone = null;
+    previous?.call();
+
     if (trimmed.isEmpty) {
+      if (_speakToken == token) _speaking.value = null;
       onEnd?.call();
       return;
     }
+
+    // Mark active immediately so the pressed button responds on the same frame,
+    // even while the platform engine warms up or switches voice.
+    _speaking.value = key ?? trimmed;
+
     if (!await warmUp()) {
+      if (_speakToken == token) _speaking.value = null;
+      onEnd?.call();
+      return;
+    }
+    if (_speakToken != token) {
       onEnd?.call();
       return;
     }
@@ -459,11 +523,22 @@ class Speech {
     }
 
     await _engine.setRate(_toEngineRate(rate));
+    if (_speakToken != token) {
+      onEnd?.call();
+      return;
+    }
 
     // Wire the completion forward *before* speaking, or a fast utterance
     // finishes before the handler is attached.
-    final completer = onEnd == null ? null : _DoneOnce(onEnd);
-    _engine.onDone = completer?.call;
+    final done = _DoneOnce(() {
+      if (_speakToken == token) {
+        _activeDone = null;
+        _speaking.value = null;
+      }
+      onEnd?.call();
+    });
+    _activeDone = done;
+    _engine.onDone = done.call;
 
     try {
       await _engine.speak(trimmed);
@@ -473,7 +548,7 @@ class Speech {
       // this is the first moment the truth is knowable — record it, then let
       // the caller finish as if the utterance had ended.
       _markUnusable();
-      onEnd?.call();
+      done.call();
     }
   }
 
@@ -491,6 +566,11 @@ class Speech {
 
   /// Cuts off whatever is playing. Safe to call when nothing is.
   Future<void> stop() async {
+    _speakToken++;
+    final _DoneOnce? previous = _activeDone;
+    _activeDone = null;
+    _speaking.value = null;
+    previous?.call();
     if (!_initialised) return;
     await _engine.stop();
   }

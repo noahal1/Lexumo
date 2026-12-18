@@ -11,11 +11,19 @@
 /// one store write.
 library;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../../app/scope.dart';
 import '../../domain/models/types.dart';
 import 'tts.dart';
+
+/// Stable speaking key for a vocabulary entry so the exact row or card button
+/// that initiated playback highlights while the utterance is playing.
+String speechWordKey(String wordId) => 'word:$wordId';
+
+/// Live key of whichever utterance is currently playing, or `null` when silent.
+ValueListenable<String?> get speechSpeaking => appSpeech.speaking;
 
 /// Speaks [word] and bumps its listen count.
 ///
@@ -37,6 +45,7 @@ Future<void> speakWord(
     lang: word.sourceLang,
     rate: settings.ttsRate,
     voiceURI: settings.ttsVoiceURI,
+    key: speechWordKey(word.id),
     onEnd: onEnd,
   );
 }
@@ -57,6 +66,7 @@ Future<void> speakTerm(
     lang: word.sourceLang,
     rate: settings.ttsRate,
     voiceURI: settings.ttsVoiceURI,
+    key: speechWordKey(word.id),
     onEnd: onEnd,
   );
 }

@@ -54,6 +54,7 @@ import '../../../../data/services/tts.dart' show appSpeech;
 import '../../../core/widgets/controls.dart';
 import '../../../core/widgets/keyboard_hints.dart';
 import '../../../core/widgets/lex_icon.dart';
+import '../../../core/widgets/speaking_icon.dart';
 import '../../../core/widgets/widgets.dart';
 import '../view_models/flashcards_view_model.dart';
 import '../../practice/view_models/practice_view_model.dart'
@@ -644,10 +645,17 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
               ),
               if (speechAvailable) ...<Widget>[
                 const SizedBox(width: Sp.x4),
-                _circleAction(
-                  icon: Ic.volume,
-                  tooltip: t('flashcards.autoPlay'),
-                  onTap: () => _vm.playWord(word),
+                ValueListenableBuilder<String?>(
+                  valueListenable: speechSpeaking,
+                  builder: (BuildContext context, String? activeKey, Widget? _) {
+                    return _circleAction(
+                      key: const ValueKey<String>('flashcard-front-play'),
+                      icon: Ic.volume,
+                      tooltip: t('flashcards.autoPlay'),
+                      speaking: activeKey == speechWordKey(word.id),
+                      onTap: () => _vm.playWord(word),
+                    );
+                  },
                 ),
               ],
               const SizedBox(width: Sp.x4),
@@ -896,15 +904,28 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
               // The speaker stays on the back only: on the front the round
               // action row under the card owns play, favorite and skip.
               if (_vm.flipped && speechAvailable)
-                Tooltip(
-                  message: t('flashcards.autoPlay'),
-                  child: LexButton(
-                    label: '',
-                    icon: Ic.volume,
-                    kind: BtnKind.quiet,
-                    size: BtnSize.sm,
-                    onPressed: () => _vm.playWord(word),
-                  ),
+                ValueListenableBuilder<String?>(
+                  valueListenable: speechSpeaking,
+                  builder: (BuildContext context, String? activeKey, Widget? _) {
+                    final bool speaking = activeKey == speechWordKey(word.id);
+                    return Tooltip(
+                      message: t('flashcards.autoPlay'),
+                      child: LexButton(
+                        key: const ValueKey<String>('flashcard-back-play'),
+                        label: '',
+                        icon: Ic.volume,
+                        iconBuilder: (Color fg) => SpeakingIcon(
+                          speaking: speaking,
+                          size: 16,
+                          color: fg,
+                        ),
+                        active: speaking,
+                        kind: BtnKind.quiet,
+                        size: BtnSize.sm,
+                        onPressed: () => _vm.playWord(word),
+                      ),
+                    );
+                  },
                 ),
             ],
           ),
@@ -947,27 +968,46 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   /// they read as a quiet row under it. 44 px is also the tap-target floor, so
   /// nothing below is a smaller target than the platform allows.
   Widget _circleAction({
+    Key? key,
     required String icon,
     required String tooltip,
     required VoidCallback onTap,
     bool active = false,
+    bool speaking = false,
   }) {
     final Palette p = Palette.of(context);
+    final Color fill = speaking
+        ? p.accentSoft
+        : (active ? p.warnSoft : p.surface2);
+    final Color border = speaking
+        ? p.accent
+        : (active ? p.warn : p.line);
+    final Color fg = speaking
+        ? p.accentInk
+        : (active ? p.warn : p.ink3);
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: active ? p.warnSoft : p.surface2,
-        shape: CircleBorder(
-          side: BorderSide(color: active ? p.warn : p.line),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Center(
-              child: LexIcon(icon, size: 18, color: active ? p.warn : p.ink3),
+      child: AnimatedScale(
+        scale: speaking ? 1.06 : 1.0,
+        duration: Motion.dur2,
+        curve: Motion.easeOut,
+        child: Material(
+          key: key,
+          color: fill,
+          shape: CircleBorder(
+            side: BorderSide(color: border, width: speaking ? 1.5 : 1),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: icon == Ic.volume
+                    ? SpeakingIcon(speaking: speaking, size: 18, color: fg)
+                    : LexIcon(icon, size: 18, color: fg),
+              ),
             ),
           ),
         ),
@@ -1086,32 +1126,68 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
     required Word word,
   }) {
     final Palette p = Palette.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: <Widget>[
-        LexIcon(Ic.volume, size: 34, color: p.ink4),
-        const SizedBox(height: Sp.x3),
-        Text(
-          t('flashcards.listenPrompt'),
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: Fs.base,
-            height: Lh.body,
-            color: p.ink2,
-          ),
-        ),
-        if (speechAvailable) ...<Widget>[
-          const SizedBox(height: Sp.x3),
-          LexButton(
-            label: t('flashcards.listenAgain'),
-            icon: Ic.volume,
-            kind: BtnKind.quiet,
-            size: BtnSize.sm,
-            onPressed: () => _vm.playWord(word),
-          ),
-        ],
-      ],
+    return ValueListenableBuilder<String?>(
+      valueListenable: speechSpeaking,
+      builder: (BuildContext context, String? activeKey, Widget? _) {
+        final bool speaking = activeKey == speechWordKey(word.id);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            AnimatedScale(
+              scale: speaking ? 1.05 : 1.0,
+              duration: Motion.dur2,
+              curve: Motion.easeOut,
+              child: AnimatedContainer(
+                duration: Motion.dur2,
+                curve: Motion.ease,
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  color: speaking ? p.accentSoft : p.surface2,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: speaking ? p.accent : p.line,
+                    width: speaking ? 1.5 : 1,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: SpeakingIcon(
+                  speaking: speaking,
+                  size: 32,
+                  color: speaking ? p.accentInk : p.ink3,
+                ),
+              ),
+            ),
+            const SizedBox(height: Sp.x4),
+            Text(
+              t('flashcards.listenPrompt'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: Fs.base,
+                height: Lh.body,
+                color: p.ink2,
+              ),
+            ),
+            if (speechAvailable) ...<Widget>[
+              const SizedBox(height: Sp.x3),
+              LexButton(
+                label: t('flashcards.listenAgain'),
+                icon: Ic.volume,
+                iconBuilder: (Color fg) => SpeakingIcon(
+                  speaking: speaking,
+                  size: 16,
+                  color: fg,
+                ),
+                active: speaking,
+                kind: BtnKind.quiet,
+                size: BtnSize.sm,
+                onPressed: () => _vm.playWord(word),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 

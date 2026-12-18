@@ -40,6 +40,7 @@ import '../../../../data/repositories/reminder_service.dart'
 import '../../../../data/services/app_dir.dart';
 import '../../../../data/repositories/sync_engine.dart';
 import '../../../../data/repositories/update_service.dart';
+import '../../../../data/services/speech.dart' show speechSpeaking;
 import '../../../../data/services/transfer.dart' show ImportResult;
 import '../../../../data/services/translate.dart' show defaultLookup;
 import '../../../../data/services/tts.dart';
@@ -50,6 +51,7 @@ import '../../../../domain/models/utils.dart';
 import '../../../core/widgets/controls.dart';
 import '../../../core/widgets/density.dart';
 import '../../../core/widgets/lex_icon.dart';
+import '../../../core/widgets/speaking_icon.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../onboarding/views/onboarding_page.dart';
 import '../../update/views/update_sheet.dart';
@@ -58,6 +60,9 @@ import '../view_models/settings_view_model.dart';
 /* ------------------------------------------------------------------ */
 /* Ports: the process-wide singletons, read at call time               */
 /* ------------------------------------------------------------------ */
+
+/// Speaking key for the settings page's voice-sample preview button.
+const String kSettingsTestVoiceKey = 'settings:testVoice';
 
 /// [SpeechPort] over the app's one `Speech` instance.
 ///
@@ -88,7 +93,13 @@ class _AppSpeech implements SpeechPort {
     double? rate,
     String? voiceURI,
   }) =>
-      appSpeech.speak(text, lang: lang, rate: rate, voiceURI: voiceURI);
+      appSpeech.speak(
+        text,
+        lang: lang,
+        rate: rate,
+        voiceURI: voiceURI,
+        key: kSettingsTestVoiceKey,
+      );
 
   @override
   VoidCallback onVoicesChanged(VoidCallback listener) =>
@@ -238,13 +249,17 @@ class _SettingsPageState extends State<SettingsPage> {
         return PageShell(
           controller: widget.controller,
           children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 880),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Section(
-                    title: context.t('settings.appearance'),
+            Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: ConstrainedBox(
+                // Centered at 760dp so switches and dropdowns stay beside their
+                // labels on wide monitors instead of stretching across 1132dp.
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Section(
+                      title: context.t('settings.appearance'),
                       children: [
                         _Row(
                           label: context.t('settings.theme'),
@@ -335,15 +350,18 @@ class _SettingsPageState extends State<SettingsPage> {
                             if (vm.reminderEnabled)
                               _Row(
                                 label: context.t('settings.reminderTime'),
-                                control: LexSelect<String>(
-                                  value: vm.reminderTimeKey,
-                                  options: ReminderTimeOption.all
-                                      .map((o) => o.key)
-                                      .toList(),
-                                  labelOf: (key) =>
-                                      context.t(ReminderTimeOption.byKey(key).labelKey),
-                                  onChanged: (key) =>
-                                      vm.setReminderTime(ReminderTimeOption.byKey(key).time),
+                                control: SizedBox(
+                                  width: 132,
+                                  child: LexSelect<String>(
+                                    value: vm.reminderTimeKey,
+                                    options: ReminderTimeOption.all
+                                        .map((o) => o.key)
+                                        .toList(),
+                                    labelOf: (key) => context.t(
+                                        ReminderTimeOption.byKey(key).labelKey),
+                                    onChanged: (key) => vm.setReminderTime(
+                                        ReminderTimeOption.byKey(key).time),
+                                  ),
                                 ),
                               ),
                           ],
@@ -394,12 +412,30 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ),
                               ),
                               const SizedBox(width: Sp.x2),
-                              LexButton(
-                                label: context.t('settings.testVoice'),
-                                kind: BtnKind.quiet,
-                                size: BtnSize.sm,
-                                icon: Ic.volume,
-                                onPressed: vm.speechSupported ? vm.testVoice : null,
+                              ValueListenableBuilder<String?>(
+                                valueListenable: speechSpeaking,
+                                builder: (
+                                  BuildContext context,
+                                  String? activeKey,
+                                  Widget? _,
+                                ) {
+                                  final bool speaking =
+                                      activeKey == kSettingsTestVoiceKey;
+                                  return LexButton(
+                                    label: context.t('settings.testVoice'),
+                                    kind: BtnKind.quiet,
+                                    size: BtnSize.sm,
+                                    icon: Ic.volume,
+                                    iconBuilder: (Color fg) => SpeakingIcon(
+                                      speaking: speaking,
+                                      size: 16,
+                                      color: fg,
+                                    ),
+                                    active: speaking,
+                                    onPressed:
+                                        vm.speechSupported ? vm.testVoice : null,
+                                  );
+                                },
                               ),
                             ],
                           ),
@@ -570,16 +606,14 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: Sp.x5),
+                    _AboutSection(
+                      version: vm.updateState?.current?.name.toString() ?? '—',
+                      service: vm.updateService,
+                      state: vm.updateState,
+                    ),
                   ],
                 ),
-              ),
-            const SizedBox(height: Sp.x5),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 880),
-              child: _AboutSection(
-                version: vm.updateState?.current?.name.toString() ?? '—',
-                service: vm.updateService,
-                state: vm.updateState,
               ),
             ),
           ],
@@ -667,10 +701,11 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    // A settings group is a list of rows, not a box holding rows: the heading
-    // names it, a hairline separates each row, and the page itself is the
-    // container. The card that used to wrap them added a border around a
-    // borderless thing and made every group read as a widget.
+    // Each settings group owns a quiet paper panel (square-rung R.borderLg +
+    // hairline border, no shadow) directly beneath its heading so unrelated
+    // groups stop bleeding into one endless wall. The inner rows inset by
+    // `Sp.x4 - 1` so `1dp border + 15dp padding` lands on the exact same 16dp
+    // left edge as the heading above.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -692,13 +727,21 @@ class _Section extends StatelessWidget {
                 ),
         ),
         if (warning != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Sp.x4, 0, Sp.x4, Sp.x3),
+          Container(
+            margin: const EdgeInsets.only(bottom: Sp.x3),
+            padding: const EdgeInsets.symmetric(
+              horizontal: Sp.x4,
+              vertical: Sp.x3,
+            ),
+            decoration: BoxDecoration(
+              color: p.warnSoft,
+              borderRadius: R.borderMd,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.only(top: 1),
+                  padding: const EdgeInsets.only(top: 2),
                   child: LexIcon(Ic.info, size: 14, color: p.warn),
                 ),
                 const SizedBox(width: Sp.x2),
@@ -715,13 +758,22 @@ class _Section extends StatelessWidget {
               ],
             ),
           ),
-        HairlineList(
-          rule: false,
-          padded: false,
-          children: [
-            for (var i = 0; i < children.length; i++)
-              _RowSlot(last: i == children.length - 1, child: children[i]),
-          ],
+        Container(
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: R.borderLg,
+            border: Border.all(color: p.line),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(R.lg - 1),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < children.length; i++)
+                  _RowSlot(last: i == children.length - 1, child: children[i]),
+              ],
+            ),
+          ),
         ),
       ],
     );
@@ -776,13 +828,14 @@ class _RowState extends State<_Row> {
         duration: Motion.dur1,
         curve: Motion.ease,
         constraints: const BoxConstraints(minHeight: Layout.tap),
-        padding: const EdgeInsets.symmetric(horizontal: Sp.x4, vertical: Sp.x3),
+        // `Sp.x4 - 1` inside the 1dp section panel border lands the row label
+        // on the exact same 16dp x-axis as the section heading above it.
+        padding: const EdgeInsets.symmetric(
+          horizontal: Sp.x4 - 1,
+          vertical: Sp.x3,
+        ),
         decoration: BoxDecoration(
-          // `null` rather than a literal transparent: the row has no fill at
-          // rest, and the only colour this decoration ever carries comes from
-          // the palette.
-          color: _hover ? p.surfaceHover : null,
-          borderRadius: R.borderMd,
+          color: _hover ? p.surfaceHover : fadeFrom(p.surfaceHover),
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -930,11 +983,12 @@ class _Notice extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Container(
-      margin: const EdgeInsets.only(top: Sp.x4),
+      margin: const EdgeInsets.all(Sp.x3),
       padding: const EdgeInsets.all(Sp.x3),
       decoration: BoxDecoration(
         color: p.dangerSoft,
-        borderRadius: R.borderSm,
+        borderRadius: R.borderMd,
+        border: Border.all(color: p.danger.withValues(alpha: 0.22)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1189,7 +1243,10 @@ class _SyncSection extends StatelessWidget {
             control: _StatusPill(state: state),
           ),
           Padding(
-            padding: const EdgeInsets.only(top: Sp.x4),
+            padding: const EdgeInsets.symmetric(
+              horizontal: Sp.x4 - 1,
+              vertical: Sp.x3,
+            ),
             child: Wrap(
               spacing: Sp.x2,
               runSpacing: Sp.x2,
@@ -1226,7 +1283,10 @@ class _SyncSection extends StatelessWidget {
               body: vm.errorLabel(status.error!),
             ),
           Padding(
-            padding: const EdgeInsets.only(top: Sp.x4),
+            padding: const EdgeInsets.symmetric(
+              horizontal: Sp.x4 - 1,
+              vertical: Sp.x3,
+            ),
             child: Wrap(
               spacing: Sp.x2,
               runSpacing: Sp.x2,
@@ -1255,7 +1315,10 @@ class _SyncSection extends StatelessWidget {
         // plus the first round after signing in. The row that used to live
         // here promised a background loop that no longer exists.
         Padding(
-          padding: const EdgeInsets.only(top: Sp.x3),
+          padding: const EdgeInsets.symmetric(
+            horizontal: Sp.x4 - 1,
+            vertical: Sp.x3,
+          ),
           child: Text(
             context.t('settings.syncTokenNote'),
             style: TextStyle(fontSize: Fs.xs, height: Lh.snug, color: p.ink3),
@@ -1282,8 +1345,8 @@ class _StatusPill extends StatelessWidget {
       SyncState.error => (p.dangerSoft, p.danger, 'settings.syncStatusError'),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: Sp.x2, vertical: 3),
-      decoration: BoxDecoration(color: tint, borderRadius: R.borderSm),
+      padding: const EdgeInsets.symmetric(horizontal: Sp.x2 + 2, vertical: 4),
+      decoration: BoxDecoration(color: tint, borderRadius: R.borderPill),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1370,39 +1433,51 @@ class _UpdateRow extends StatelessWidget {
       _ => context.t('settings.update'),
     };
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _Row(
-          // This line is where the *state* goes: the newest release, the
-          // download, the answer. The build itself is named once, above, by
-          // the about block's version chip — repeating it here was what made
-          // the version appear twice on the same page.
-          label: hint,
-          control: service == null
-              ? const SizedBox.shrink()
-              : LexButton(
-                  label: buttonLabel,
-                  kind: available != null || phase == UpdatePhase.ready
-                      ? BtnKind.primary
-                      : BtnKind.normal,
-                  size: BtnSize.sm,
-                  icon: available != null || phase == UpdatePhase.ready
-                      ? Ic.download
-                      : Ic.refresh,
-                  // Disabled while a check or download runs: the service guards
-                  // against re-entry, and a button that looks live but does
-                  // nothing is the worse lie.
-                  onPressed: busy ? null : () => showUpdateSheet(context),
-                ),
-        ),
-        if (busy) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Sp.x4, 0, Sp.x4, Sp.x4),
-            child: ProgressBar(value: state?.progress ?? 0, thick: true),
+    final p = Palette.of(context);
+    final bool hasRelease =
+        phase == UpdatePhase.available || phase == UpdatePhase.ready;
+
+    return ColoredBox(
+      color: hasRelease ? p.accentSoft.withValues(alpha: 0.4) : Colors.transparent,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Row(
+            // This line is where the *state* goes: the newest release, the
+            // download, the answer. The build itself is named once, above, by
+            // the about block's version chip — repeating it here was what made
+            // the version appear twice on the same page.
+            label: hint,
+            control: service == null
+                ? const SizedBox.shrink()
+                : LexButton(
+                    label: buttonLabel,
+                    kind: available != null || phase == UpdatePhase.ready
+                        ? BtnKind.primary
+                        : BtnKind.normal,
+                    size: BtnSize.sm,
+                    icon: available != null || phase == UpdatePhase.ready
+                        ? Ic.download
+                        : Ic.refresh,
+                    // Disabled while a check or download runs: the service guards
+                    // against re-entry, and a button that looks live but does
+                    // nothing is the worse lie.
+                    onPressed: busy ? null : () => showUpdateSheet(context),
+                  ),
           ),
+          if (busy) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Sp.x4 - 1,
+                0,
+                Sp.x4 - 1,
+                Sp.x4,
+              ),
+              child: ProgressBar(value: state?.progress ?? 0, thick: true),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -1434,97 +1509,95 @@ class _AboutSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    // Same shape as every other settings section: a heading over content that
-    // sits directly on the page. The box this used to draw put the app's own
-    // name inside a frame, one frame away from the frame around the page.
+    // Matches every other settings group: heading above a hairline paper panel,
+    // with the version header, update action row and colophon divided cleanly
+    // inside it — eliminating the old double indentation on `_UpdateRow`.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _heading(context, context.t('settings.about')),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Sp.x4, Sp.x2, Sp.x4, Sp.x4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                // Written out rather than as `\u8bcd\u781a`: this was the only
-                // string in the codebase spelled in escapes, so the one place
-                // the product's Chinese name appears was the only place nobody
-                // could read it in a diff.
-                '${context.t('common.appName')} · 词砚',
-                // The product name was 13dp `ink3` — fainter than the "关于"
-                // heading above it, which named the block rather than the
-                // thing. Whatever names the app on its own about card has to
-                // be the loudest line in that card.
-                style: TextStyle(
-                  fontFamily: Fonts.display,
-                  fontSize: Fs.md,
-                  height: Lh.tight,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.005,
-                  color: p.ink,
-                ),
-              ),
-              const SizedBox(height: Sp.x3),
-              // The running build and the action that changes it, together.
-              //
-              // They used to be two blocks, which printed the version twice —
-              // once as this chip and once as the update row's own heading. The
-              // chip is the page's one statement of which copy is running; the
-              // row below says what state that copy is in and offers the way
-              // out. Merged, the button reads as a consequence of the version
-              // rather than as a separate feature that happens to live nearby.
-              //
-              // Aligned start, not stretched: the chip is a label for the
-              // number of chars it holds, and a chip stretched across the card
-              // stops reading as one.
-              //
-              // The key is the widget tests' handle on this block, and matching
-              // on a button's label would tie them to copy that is expected to
-              // change.
-              KeyedSubtree(
-                key: const ValueKey('update-card'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: _Chip(
-                        text: '${context.t('settings.version')} $version',
+        Container(
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: R.borderLg,
+            border: Border.all(color: p.line),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(R.lg - 1),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                KeyedSubtree(
+                  key: const ValueKey('update-card'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Sp.x4 - 1,
+                          vertical: Sp.x4,
+                        ),
+                        child: Wrap(
+                          spacing: Sp.x3,
+                          runSpacing: Sp.x2,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '${context.t('common.appName')} · 词砚',
+                                  style: TextStyle(
+                                    fontFamily: Fonts.display,
+                                    fontSize: Fs.md,
+                                    height: Lh.tight,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -0.1,
+                                    color: p.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: Sp.x1),
+                                Text(
+                                  'Flutter · Dart',
+                                  style: TextStyle(
+                                    fontFamily: Fonts.mono,
+                                    fontSize: Fs.xs,
+                                    height: Lh.tight,
+                                    color: p.ink3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            _Chip(
+                              text: '${context.t('settings.version')} $version',
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: Sp.x2),
-                    // The stack used to share the version's line, so the card
-                    // read as one wrapped pile of metadata. It is not the same
-                    // kind of fact: the build identifies *this* copy, the stack
-                    // says what it was written in. It goes on its own line, at
-                    // caption weight.
-                    Text(
-                      'Flutter · Dart',
-                      style: TextStyle(
-                        fontFamily: Fonts.mono,
-                        fontSize: Fs.xs,
-                        height: Lh.tight,
-                        color: p.ink4,
-                      ),
-                    ),
-                    const SizedBox(height: Sp.x4),
-                    _UpdateRow(service: service, state: state),
-                  ],
+                      Container(height: 1, color: p.line),
+                      _UpdateRow(service: service, state: state),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: Sp.x4),
-              Text(
-                context.t('settings.madeWith'),
-                style: TextStyle(fontSize: Fs.sm, height: Lh.loose, color: p.ink2),
-              ),
-              // The keyboard legend that used to sit here is gone. It was a
-              // reference table of keycaps at the bottom of a settings page —
-              // the one place the shortcuts it described were least likely to
-              // be reached for. They are discoverable where they apply: the
-              // cheat sheet on `?`, and the keycap hints beside the actions
-              // that have them.
-            ],
+                Container(height: 1, color: p.line),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Sp.x4 - 1,
+                    vertical: Sp.x3,
+                  ),
+                  child: Text(
+                    context.t('settings.madeWith'),
+                    style: TextStyle(
+                      fontSize: Fs.sm,
+                      height: Lh.loose,
+                      color: p.ink3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -1532,7 +1605,7 @@ class _AboutSection extends StatelessWidget {
   }
 }
 
-/// The web build's `.chip.chip-meta`.
+/// A quiet pill for the running build version.
 class _Chip extends StatelessWidget {
   const _Chip({required this.text});
 
@@ -1542,17 +1615,22 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Container(
-      height: 22,
-      padding: const EdgeInsets.symmetric(horizontal: Sp.x2),
+      constraints: const BoxConstraints(minHeight: 24),
+      padding: const EdgeInsets.symmetric(horizontal: Sp.x2 + 2, vertical: 3),
       decoration: BoxDecoration(
         color: p.surface2,
-        borderRadius: R.borderXs,
+        borderRadius: R.borderPill,
         border: Border.all(color: p.line),
       ),
       child: ContentCenter(
         child: Text(
           text,
-          style: TextStyle(fontFamily: Fonts.mono, fontSize: Fs.xs, height: Lh.tight, color: p.ink2),
+          style: TextStyle(
+            fontFamily: Fonts.mono,
+            fontSize: Fs.xs,
+            height: Lh.tight,
+            color: p.ink2,
+          ),
         ),
       ),
     );
@@ -1647,7 +1725,7 @@ class _ImportPreview extends StatelessWidget {
                 fontFamily: Fonts.ui,
                 fontSize: Fs.xs,
                 height: Lh.snug,
-                color: p.ink4,
+                color: p.ink3,
               ),
             ),
           ),

@@ -43,6 +43,7 @@ import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/density.dart';
 import '../../../core/widgets/keyboard_hints.dart';
 import '../../../core/widgets/lex_icon.dart';
+import '../../../core/widgets/speaking_icon.dart';
 import '../../../core/widgets/widgets.dart';
 import '../view_models/words_view_model.dart';
 import 'word_editor.dart';
@@ -2192,10 +2193,18 @@ class _RowActions extends StatelessWidget {
           onTap: onFavorite,
           active: word.favorite,
         ),
-        _RowAction(
-          icon: Ic.volume,
-          tooltip: context.t('words.listens', {'n': word.listenCount}),
-          onTap: onPlay,
+        ValueListenableBuilder<String?>(
+          valueListenable: speechSpeaking,
+          builder: (BuildContext context, String? activeKey, Widget? _) {
+            final bool speaking = activeKey == speechWordKey(word.id);
+            return _RowAction(
+              key: ValueKey<String>('word-play-${word.id}'),
+              icon: Ic.volume,
+              tooltip: context.t('words.listens', {'n': word.listenCount}),
+              onTap: onPlay,
+              speaking: speaking,
+            );
+          },
         ),
       ],
     );
@@ -2226,10 +2235,12 @@ class _CheckBox extends StatelessWidget {
 
 class _RowAction extends StatefulWidget {
   const _RowAction({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.onTap,
     this.active = false,
+    this.speaking = false,
     this.danger = false,
   });
 
@@ -2237,6 +2248,7 @@ class _RowAction extends StatefulWidget {
   final String tooltip;
   final VoidCallback? onTap;
   final bool active;
+  final bool speaking;
   final bool danger;
 
   @override
@@ -2257,6 +2269,8 @@ class _RowActionState extends State<_RowAction> {
     final Color fg;
     if (!enabled) {
       fg = p.ink4;
+    } else if (widget.speaking) {
+      fg = p.accentInk;
     } else if (widget.active) {
       fg = p.accent;
     } else if (_hover && widget.danger) {
@@ -2266,6 +2280,10 @@ class _RowActionState extends State<_RowAction> {
     } else {
       fg = p.ink3;
     }
+
+    final Color bg = widget.speaking
+        ? p.accentSoft
+        : (_hover && enabled ? p.surface2 : fadeFrom(p.surface2));
 
     return Tooltip(
       message: widget.tooltip,
@@ -2278,15 +2296,33 @@ class _RowActionState extends State<_RowAction> {
           onTap: widget.onTap,
           behavior: HitTestBehavior.opaque,
           child: TapTarget(
-            child: Container(
-              width: Layout.controlHSm,
-              height: Layout.controlHSm,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: _hover && enabled ? p.surface2 : fadeFrom(p.surface2),
-                borderRadius: R.borderXs,
+            child: AnimatedScale(
+              scale: widget.speaking ? 1.08 : 1.0,
+              duration: Motion.dur2,
+              curve: Motion.easeOut,
+              child: AnimatedContainer(
+                duration: Motion.dur1,
+                curve: Motion.ease,
+                width: Layout.controlHSm,
+                height: Layout.controlHSm,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: widget.speaking ? R.borderPill : R.borderXs,
+                  border: Border.all(
+                    color: widget.speaking
+                        ? p.accent.withValues(alpha: 0.45)
+                        : fadeFrom(p.accent),
+                  ),
+                ),
+                child: widget.icon == Ic.volume
+                    ? SpeakingIcon(
+                        speaking: widget.speaking,
+                        size: 15,
+                        color: fg,
+                      )
+                    : LexIcon(widget.icon, size: 15, color: fg),
               ),
-              child: LexIcon(widget.icon, size: 15, color: fg),
             ),
           ),
         ),

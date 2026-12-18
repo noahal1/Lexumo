@@ -16,6 +16,8 @@ library;
 import 'package:flutter/material.dart' hide Card;
 
 import '../../../../app/scope.dart';
+import '../../../../app/update_scope.dart';
+import '../../../../data/repositories/update_service.dart';
 import '../../../../domain/models/quiz.dart' show QUIZ_CHOICES;
 import '../../../../domain/models/types.dart' show WordList;
 import '../../../core/context_feedback.dart';
@@ -24,6 +26,7 @@ import '../../../core/widgets/controls.dart';
 import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/lex_icon.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../update/views/update_sheet.dart';
 import '../view_models/home_view_model.dart';
 
 class HomePage extends StatefulWidget {
@@ -90,34 +93,58 @@ class _HomePageState extends State<HomePage> {
           );
         }
 
-        final Widget weekBlock = _ListBlock(
-          title: context.t('home.weekTitle'),
-          rule: false,
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (vm.hasReviews)
-                Text(
-                  context.t('home.weekTotal', {'n': vm.seriesTotal}),
-                  style: TextStyle(
-                    fontFamily: Fonts.mono,
-                    fontSize: Fs.xs,
-                    height: Lh.tight,
-                    color: Palette.of(context).ink3,
-                  ),
-                ),
-              if (vm.canNavigate) ...<Widget>[
-                const SizedBox(width: Sp.x3),
-                LexButton(
-                  label: context.t('home.openStats'),
-                  kind: BtnKind.ghost,
-                  size: BtnSize.sm,
-                  onPressed: vm.openStats,
-                ),
-              ],
-            ],
-          ),
-          children: <Widget>[_WeekCard(vm: vm)],
+        final UpdateState? updateState = context.updateState;
+        final UpdateState? pendingUpdate = (updateState != null &&
+                updateState.available != null &&
+                (updateState.phase == UpdatePhase.available ||
+                    updateState.phase == UpdatePhase.ready))
+            ? updateState
+            : null;
+
+        final Widget? focusBlock = (vm.focusList != null && vm.focusDue > 0)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  SectionTitle(label: context.t('home.focusTitle')),
+                  _gutter(_Focus(vm: vm)),
+                ],
+              )
+            : null;
+
+        final Widget weekBlock = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            SectionTitle(
+              label: context.t('home.weekTitle'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (vm.hasReviews)
+                    Text(
+                      context.t('home.weekTotal', {'n': vm.seriesTotal}),
+                      style: TextStyle(
+                        fontFamily: Fonts.mono,
+                        fontSize: Fs.xs,
+                        height: Lh.tight,
+                        color: Palette.of(context).ink3,
+                      ),
+                    ),
+                  if (vm.canNavigate) ...<Widget>[
+                    const SizedBox(width: Sp.x3),
+                    LexButton(
+                      label: context.t('home.openStats'),
+                      kind: BtnKind.ghost,
+                      size: BtnSize.sm,
+                      onPressed: vm.openStats,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            _gutter(_WeekCard(vm: vm)),
+          ],
         );
 
         final Widget? listsBlock = vm.listCount > 0
@@ -129,23 +156,25 @@ class _HomePageState extends State<HomePage> {
 
         return PageShell(
           controller: widget.controller,
-          // The dashboard is a stack of lists, not a stack of boxes: every band
-          // below runs edge to edge with hairlines between its rows, and the
-          // accent rule marks the lists that are actually lists of things.
+          // The dashboard is a calm studio desk: an opening hero strip, an
+          // optional update reminder, a unified Today ledger, and a balanced
+          // lower grid of rhythm + wordbooks.
           bleed: true,
           children: _stacked(<Widget>[
             _gutter(_Hero(vm: vm)),
-            _TodayBand(vm: vm),
-            if (vm.focusList != null && vm.focusDue > 0)
-              _ListBlock(
-                title: context.t('home.focusTitle'),
-                rule: false,
-                children: <Widget>[_Focus(vm: vm)],
+            if (pendingUpdate != null)
+              _gutter(
+                _UpdateBanner(
+                  state: pendingUpdate,
+                  service: context.update,
+                ),
               ),
-            if (listsBlock != null)
-              _LowerSplit(left: weekBlock, right: listsBlock)
-            else
-              weekBlock,
+            _TodayBand(vm: vm),
+            _LowerSplit(
+              week: weekBlock,
+              focus: focusBlock,
+              lists: listsBlock,
+            ),
           ]),
         );
       },
@@ -212,16 +241,10 @@ class _ListBlock extends StatelessWidget {
   const _ListBlock({
     required this.title,
     required this.children,
-    this.trailing,
-    this.rule = true,
   });
 
   final String title;
   final List<Widget> children;
-  final Widget? trailing;
-
-  /// Paint the accent rule down the left edge of the list.
-  final bool rule;
 
   @override
   Widget build(BuildContext context) {
@@ -232,8 +255,8 @@ class _ListBlock extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        SectionTitle(label: title, trailing: trailing),
-        HairlineList(rule: rule, children: children),
+        SectionTitle(label: title),
+        HairlineList(children: children),
       ],
     );
   }
@@ -341,15 +364,192 @@ class _Hero extends StatelessWidget {
             ],
           );
         }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Expanded(child: text),
-            const SizedBox(width: Sp.x6),
-            _Actions(vm: vm, compact: true),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                Expanded(child: text),
+                const SizedBox(width: Sp.x6),
+                _Actions(vm: vm, compact: true),
+              ],
+            ),
+            const SizedBox(height: Sp.x5),
+            Container(height: 1, color: p.line),
           ],
         );
       },
+    );
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Update reminder                                                     */
+/* ------------------------------------------------------------------ */
+
+/// Quiet, dismissible release notice on the Home desk.
+///
+/// Shown only when [UpdateService] has found a newer build (or staged one ready
+/// to install). Uses an azurite left spine on a paper surface — never a red
+/// alarm banner — and respects the single-primary-button rule by keeping its
+/// action button at [BtnKind.normal] so it never competes with 开始复习.
+class _UpdateBanner extends StatelessWidget {
+  const _UpdateBanner({required this.state, required this.service});
+
+  final UpdateState state;
+  final UpdateService? service;
+
+  @override
+  Widget build(BuildContext context) {
+    final Palette p = Palette.of(context);
+    final available = state.available!;
+    final bool ready = state.phase == UpdatePhase.ready;
+    final String version = available.manifest.version.name.toString();
+    final String title = ready
+        ? context.t('settings.updateReady')
+        : context.t('settings.updateAvailable', {'version': version});
+    final String? rawNotes =
+        available.manifest.notesFor(context.i18n.lang.wire)?.trim();
+    final String? detail = available.required
+        ? context.t('settings.updateRequired')
+        : (rawNotes != null && rawNotes.isNotEmpty ? rawNotes : null);
+
+    final Widget actions = Wrap(
+      spacing: Sp.x2,
+      runSpacing: Sp.x2,
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: <Widget>[
+        if (!available.required && service != null)
+          LexButton(
+            label: context.t('settings.updateLater'),
+            kind: BtnKind.quiet,
+            size: BtnSize.sm,
+            onPressed: () => service!.dismiss(available.manifest.version),
+          ),
+        LexButton(
+          label: ready
+              ? context.t('settings.updateInstall')
+              : context.t('settings.update'),
+          kind: BtnKind.normal,
+          size: BtnSize.sm,
+          icon: Ic.download,
+          onPressed: () => showUpdateSheet(context),
+        ),
+      ],
+    );
+
+    final Widget copy = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          title,
+          style: TextStyle(
+            fontFamily: Fonts.display,
+            fontSize: Fs.md,
+            height: Lh.tight,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.1,
+            color: p.ink,
+          ),
+        ),
+        if (detail != null) ...<Widget>[
+          const SizedBox(height: Sp.x1),
+          Text(
+            detail,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: Fs.xs,
+              height: Lh.body,
+              color: p.ink3,
+            ),
+          ),
+        ],
+      ],
+    );
+
+    final Widget emblem = Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: p.accentSoft,
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: LexIcon(Ic.download, size: 17, color: p.accentInk),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(top: Sp.x3),
+      child: ClipRRect(
+        key: const ValueKey<String>('home-update-banner'),
+        borderRadius: R.borderLg,
+        child: Stack(
+          children: <Widget>[
+            Container(
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: R.borderLg,
+                border: Border.all(color: p.line),
+              ),
+              padding: const EdgeInsets.fromLTRB(
+                Sp.x5,
+                Sp.x4,
+                Sp.x4,
+                Sp.x4,
+              ),
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  if (constraints.maxWidth < 520) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            emblem,
+                            const SizedBox(width: Sp.x3),
+                            Expanded(child: copy),
+                          ],
+                        ),
+                        const SizedBox(height: Sp.x3),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: actions,
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: <Widget>[
+                      emblem,
+                      const SizedBox(width: Sp.x4),
+                      Expanded(child: copy),
+                      const SizedBox(width: Sp.x4),
+                      actions,
+                    ],
+                  );
+                },
+              ),
+            ),
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: Container(
+                width: 3,
+                color: available.required ? p.warn : p.accent,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -389,10 +589,9 @@ class _TodayBand extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: Sp.x6),
               child: Container(
                 decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(color: p.line),
-                    bottom: BorderSide(color: p.line),
-                  ),
+                  color: p.surface,
+                  borderRadius: R.borderLg,
+                  border: Border.all(color: p.line),
                 ),
                 child: IntrinsicHeight(
                   child: Row(
@@ -401,18 +600,16 @@ class _TodayBand extends StatelessWidget {
                       Expanded(
                         flex: 5,
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            0,
-                            Sp.x4,
-                            Sp.x5,
-                            Sp.x4,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Sp.x5,
+                            vertical: Sp.x4,
                           ),
                           child: Row(
                             children: <Widget>[
                               Ring(
                                 value: vm.goalPct,
                                 max: 1,
-                                size: 52,
+                                size: 54,
                                 stroke: 5,
                                 children: <Widget>[
                                   Text(
@@ -508,16 +705,15 @@ class _TodayBand extends StatelessWidget {
                       Expanded(
                         flex: 3,
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            Sp.x5,
-                            Sp.x4,
-                            0,
-                            Sp.x4,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Sp.x5,
+                            vertical: Sp.x4,
                           ),
                           child: _LedgerMetric(
                             label: context.t('stats.mastered'),
                             value: '${vm.masteryPct}%',
                             sub: '${vm.mastered} / ${vm.total}',
+                            progress: vm.masteryPct / 100,
                           ),
                         ),
                       ),
@@ -540,12 +736,14 @@ class _LedgerMetric extends StatelessWidget {
     required this.value,
     required this.sub,
     this.accent,
+    this.progress,
   });
 
   final String label;
   final String value;
   final String sub;
   final Color? accent;
+  final double? progress;
 
   @override
   Widget build(BuildContext context) {
@@ -601,24 +799,37 @@ class _LedgerMetric extends StatelessWidget {
             ),
           ],
         ),
+        if (progress != null) ...<Widget>[
+          const SizedBox(height: Sp.x2),
+          ProgressBar(value: progress!, max: 1),
+        ],
       ],
     );
   }
 }
 
-/// Side-by-side layout for the 7-day rhythm and library list on wide windows,
-/// keeping the sparkline to a crisp editorial measure and lifting the libraries
-/// above the fold. Stacks vertically below [_kSplitBreakpoint].
+/// Side-by-side layout for the 7-day rhythm (left) and focus + wordbooks
+/// (right) on wide windows, keeping the sparkline to a crisp editorial measure
+/// and balancing both halves of the desk above the fold. Stacks vertically
+/// below [_kSplitBreakpoint].
 class _LowerSplit extends StatelessWidget {
-  const _LowerSplit({required this.left, required this.right});
+  const _LowerSplit({
+    required this.week,
+    this.focus,
+    this.lists,
+  });
 
-  final Widget left;
-  final Widget right;
+  final Widget week;
+  final Widget? focus;
+  final Widget? lists;
 
   static const double _kSplitBreakpoint = 880;
 
   @override
   Widget build(BuildContext context) {
+    final bool hasRight = focus != null || lists != null;
+    if (!hasRight) return week;
+
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         if (constraints.maxWidth < _kSplitBreakpoint) {
@@ -626,17 +837,33 @@ class _LowerSplit extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              left,
-              const SizedBox(height: Sp.x2),
-              right,
+              if (focus != null) ...<Widget>[
+                focus!,
+                const SizedBox(height: Sp.x2),
+              ],
+              week,
+              if (lists != null) ...<Widget>[
+                const SizedBox(height: Sp.x2),
+                lists!,
+              ],
             ],
           );
         }
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Expanded(flex: 6, child: left),
-            Expanded(flex: 5, child: right),
+            Expanded(flex: 6, child: week),
+            Expanded(
+              flex: 5,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  ?focus,
+                  ?lists,
+                ],
+              ),
+            ),
           ],
         );
       },
@@ -687,7 +914,7 @@ List<Widget> _todayRows(BuildContext context, HomeViewModel vm) {
                     fontSize: Fs.xs,
                     height: Lh.tight,
                     fontWeight: FontWeight.w500,
-                    letterSpacing: 0.02,
+                    letterSpacing: 0.2,
                     color: p.ink3,
                   ),
                 ),
@@ -780,7 +1007,7 @@ class _FigureRow extends StatelessWidget {
                   fontSize: Fs.sm,
                   height: Lh.tight,
                   fontWeight: FontWeight.w600,
-                  letterSpacing: 0.02,
+                  letterSpacing: 0.2,
                   color: p.ink2,
                 ),
               ),
@@ -806,7 +1033,7 @@ class _FigureRow extends StatelessWidget {
             fontSize: Fs.xl,
             height: Lh.tight,
             fontWeight: FontWeight.w600,
-            letterSpacing: -0.01,
+            letterSpacing: -0.3,
             fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
             color: accent ?? p.ink,
           ),
@@ -839,10 +1066,6 @@ class _Actions extends StatelessWidget {
   /// and `LexButton` clips its label rather than wrapping it — a truncated
   /// "开始复…" is worse than a second row.
   static const double _kBreakpoint = 480;
-
-  /// Width of the beside-form. Enough for 「开始复习 · 12」 at `BtnSize.lg` with
-  /// its icon, and it keeps the pair from swallowing the headline.
-  static const double _kCompactWidth = 260;
 
   @override
   Widget build(BuildContext context) {
@@ -890,13 +1113,34 @@ class _Actions extends StatelessWidget {
           );
 
     if (compact) {
-      return SizedBox(
-        width: _kCompactWidth,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[review, const SizedBox(height: Sp.x2), quiz, hint],
-        ),
+      final Widget inlineReview = LexButton(
+        label: context.t('home.startReview'),
+        kind: BtnKind.primary,
+        size: BtnSize.lg,
+        icon: Ic.play,
+        onPressed: reviewReady ? vm.startReview : null,
+      );
+      final Widget inlineQuiz = LexButton(
+        label: context.t('home.startQuiz'),
+        kind: BtnKind.normal,
+        size: BtnSize.lg,
+        icon: Ic.quiz,
+        onPressed: quizReady && vm.canNavigate ? vm.startQuiz : null,
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              inlineReview,
+              const SizedBox(width: Sp.x3),
+              inlineQuiz,
+            ],
+          ),
+          hint,
+        ],
       );
     }
 
@@ -937,52 +1181,103 @@ class _Actions extends StatelessWidget {
 /* Continue studying                                                   */
 /* ------------------------------------------------------------------ */
 
-/// The list with the most cards waiting, as one tappable row.
-class _Focus extends StatelessWidget {
+/// The list with the most cards waiting, as a focused quick-resume card.
+class _Focus extends StatefulWidget {
   const _Focus({required this.vm});
 
   final HomeViewModel vm;
 
   @override
+  State<_Focus> createState() => _FocusState();
+}
+
+class _FocusState extends State<_Focus> {
+  bool _hover = false;
+
+  @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final WordList list = vm.focusList!;
-    return HairlineRow(
-      last: true,
-      onTap: () => vm.openList(list.id),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Text(
-            '${vm.focusDue}',
-            style: TextStyle(
-              fontFamily: Fonts.display,
-              fontSize: Fs.lg,
-              height: Lh.title,
-              fontWeight: FontWeight.w600,
-              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-              color: p.accent,
+    final WordList list = widget.vm.focusList!;
+    return KeyFocus(
+      label: list.name,
+      onActivate: () => widget.vm.openList(list.id),
+      builder: (bool focused) => MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: () => widget.vm.openList(list.id),
+          behavior: HitTestBehavior.opaque,
+          child: ClipRRect(
+            borderRadius: R.borderLg,
+            child: Stack(
+              children: <Widget>[
+                AnimatedContainer(
+                  duration: Motion.dur1,
+                  curve: Motion.ease,
+                  constraints: const BoxConstraints(
+                    minHeight: Layout.listRowMin,
+                  ),
+                  padding: const EdgeInsets.fromLTRB(
+                    Sp.x5,
+                    Sp.x4,
+                    Sp.x4,
+                    Sp.x4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _hover ? p.surfaceHover : p.surface,
+                    borderRadius: R.borderLg,
+                    border: Border.all(
+                      color: focused ? p.accent : p.line,
+                      width: focused ? 2 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          list.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: Fonts.display,
+                            fontSize: Fs.lg,
+                            height: Lh.tight,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.2,
+                            color: p.ink,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: Sp.x3),
+                      Text(
+                        '${widget.vm.focusDue}',
+                        style: TextStyle(
+                          fontFamily: Fonts.display,
+                          fontSize: Fs.lg,
+                          height: Lh.title,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                          color: p.accent,
+                        ),
+                      ),
+                      const SizedBox(width: Sp.x2),
+                      LexIcon(Ic.chevronRight, size: 16, color: p.ink4),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: Container(width: 3, color: p.accent),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: Sp.x2),
-          LexIcon(Ic.chevronRight, size: 16, color: p.ink4),
-        ],
-      ),
-      // The caption that used to sit here said 「接着上次的」, which is exactly
-      // what the section heading above the list now says — the same sentence
-      // twice, 70dp apart. The heading names the block, so the row names the
-      // thing itself: the list, at the size its own name deserves.
-      child: Text(
-        list.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontFamily: Fonts.display,
-          fontSize: Fs.lg,
-          height: Lh.tight,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.005,
-          color: p.ink,
         ),
       ),
     );
@@ -1011,17 +1306,13 @@ class _WeekCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The title, the running total and the way out to the stats page all live in
-    // the block heading above this row now, so the row holds only the plot.
-    // Before, the same three facts were printed inside a card while the card had
-    // no name at all — the heading repeated what the card said.
-    return HairlineRow(
-      last: true,
-      // The plot needs the full width, so it skips the row's text column and
-      // sits in `child` with no trailing widget.
-      padding: const EdgeInsets.symmetric(
-        vertical: Sp.x4,
-        horizontal: Sp.x4,
+    final Palette p = Palette.of(context);
+    return Container(
+      padding: const EdgeInsets.all(Sp.x5),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: R.borderLg,
+        border: Border.all(color: p.line),
       ),
       child: vm.hasReviews
           ? _Spark(series: vm.series, max: vm.seriesMax)

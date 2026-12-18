@@ -39,6 +39,7 @@ import '../../../core/widgets/controls.dart';
 
 import '../../../core/widgets/keyboard_hints.dart';
 import '../../../core/widgets/lex_icon.dart';
+import '../../../core/widgets/speaking_icon.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../flashcards/views/session_result.dart';
 import '../../practice/view_models/practice_view_model.dart' show PracticePlan;
@@ -469,15 +470,28 @@ class _QuizPageState extends State<QuizPage> {
                   // offered the button in both directions and let the engine
                   // sort it out; skipping it here is the narrower lie.
                   if (speechAvailable && word != null && _vm.direction == QuizDirection.termToDef)
-                    Tooltip(
-                      message: t('flashcards.autoPlay'),
-                      child: LexButton(
-                        label: '',
-                        icon: Ic.volume,
-                        kind: BtnKind.quiet,
-                        size: BtnSize.sm,
-                        onPressed: () => _vm.playWord(word),
-                      ),
+                    ValueListenableBuilder<String?>(
+                      valueListenable: speechSpeaking,
+                      builder: (BuildContext context, String? activeKey, Widget? _) {
+                        final bool speaking = activeKey == speechWordKey(word.id);
+                        return Tooltip(
+                          message: t('flashcards.autoPlay'),
+                          child: LexButton(
+                            key: const ValueKey<String>('quiz-play-button'),
+                            label: '',
+                            icon: Ic.volume,
+                            iconBuilder: (Color fg) => SpeakingIcon(
+                              speaking: speaking,
+                              size: 16,
+                              color: fg,
+                            ),
+                            active: speaking,
+                            kind: BtnKind.quiet,
+                            size: BtnSize.sm,
+                            onPressed: () => _vm.playWord(word),
+                          ),
+                        );
+                      },
                     ),
                 ],
               ),

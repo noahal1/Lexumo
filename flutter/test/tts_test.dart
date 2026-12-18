@@ -303,6 +303,63 @@ void main() {
 
       expect(ended, 1, reason: 'the caller must not wait for sound that is not coming');
       expect(speech.supported, isFalse, reason: 'no more 发音 controls');
+      expect(speech.speaking.value, isNull);
+    });
+
+    test('publishes the active speaking key until finished or stopped', () async {
+      final engine = FakeEngine(voices: [voice('en-US', 'A')]);
+      final speech = buildSpeech(engine);
+      final List<String?> history = <String?>[];
+      speech.speaking.addListener(() => history.add(speech.speaking.value));
+
+      await speech.speak('hello', lang: 'en-US', key: 'word:1');
+      expect(speech.speaking.value, 'word:1');
+      expect(speech.isSpeaking, isTrue);
+
+      engine.finish();
+      expect(speech.speaking.value, isNull);
+      expect(speech.isSpeaking, isFalse);
+      expect(history, <String?>['word:1', null]);
+    });
+
+    test('a second speak takes over speaking key and ends the previous caller',
+        () async {
+      final engine = FakeEngine(voices: [voice('en-US', 'A')]);
+      final speech = buildSpeech(engine);
+      var firstEnded = 0;
+      var secondEnded = 0;
+
+      await speech.speak(
+        'first',
+        lang: 'en-US',
+        key: 'word:1',
+        onEnd: () => firstEnded++,
+      );
+      expect(speech.speaking.value, 'word:1');
+
+      await speech.speak(
+        'second',
+        lang: 'en-US',
+        key: 'word:2',
+        onEnd: () => secondEnded++,
+      );
+      expect(firstEnded, 1);
+      expect(secondEnded, 0);
+      expect(speech.speaking.value, 'word:2');
+
+      engine.finish();
+      expect(secondEnded, 1);
+      expect(speech.speaking.value, isNull);
+    });
+
+    test('stop clears speaking immediately', () async {
+      final engine = FakeEngine(voices: [voice('en-US', 'A')]);
+      final speech = buildSpeech(engine);
+      await speech.speak('hello', lang: 'en-US', key: 'word:1');
+      expect(speech.speaking.value, 'word:1');
+
+      await speech.stop();
+      expect(speech.speaking.value, isNull);
     });
   });
 

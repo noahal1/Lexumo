@@ -29,6 +29,7 @@ import 'package:flutter/services.dart';
 import '../../../../app/scope.dart';
 import '../../../../app/update_scope.dart';
 import '../../../../data/repositories/onboarding_store.dart';
+import '../../../../data/repositories/update_service.dart';
 import '../../../../data/services/app_dir.dart';
 import '../../../../data/services/transfer.dart';
 import '../../../core/context_feedback.dart';
@@ -39,6 +40,7 @@ import '../../../core/widgets/lex_icon.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../onboarding/views/onboarding_page.dart';
 import '../../settings/views/settings_page.dart';
+import '../../update/views/update_sheet.dart';
 import '../view_models/profile_view_model.dart';
 
 /// Where the desktop build is published.
@@ -207,13 +209,25 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                     // "About" is a flat row like the two above it — keeping the
                     // three together lets them read as one run of destinations.
-                    // The desktop notice is an aside in a box, not a
-                    // destination; last, so it cannot split that run the way it
-                    // did between the rows and here.
-                    _AboutRow(
-                      version:
-                          context.updateState?.current?.name.toString() ?? '—',
-                      onTap: _showAbout,
+                    // When an update is waiting, this row surfaces it directly
+                    // and opens the update sheet in one tap. The desktop notice
+                    // is an aside in a box, not a destination; last, so it
+                    // cannot split that run.
+                    Builder(
+                      builder: (BuildContext context) {
+                        final UpdateState? uState = context.updateState;
+                        final bool hasUpdate = uState != null &&
+                            uState.available != null &&
+                            (uState.phase == UpdatePhase.available ||
+                                uState.phase == UpdatePhase.ready);
+                        return _AboutRow(
+                          version: uState?.current?.name.toString() ?? '—',
+                          updateState: hasUpdate ? uState : null,
+                          onTap: hasUpdate
+                              ? () => showUpdateSheet(context)
+                              : _showAbout,
+                        );
+                      },
                     ),
                     _DesktopCard(onTap: () => _showReleases()),
                   ]),
@@ -282,6 +296,7 @@ class _ProfilePageState extends State<ProfilePage> {
   void _showAbout() {
     final p = Palette.of(context);
     final version = context.updateState?.current?.name.toString() ?? '—';
+    final UpdateService? updateService = context.update;
     showLexModal<void>(
       context: context,
       title: context.t('profile.about', {'app': context.t('common.appName')}),
@@ -307,15 +322,25 @@ class _ProfilePageState extends State<ProfilePage> {
           _LinkBox(url: _kReleasesUrl),
         ],
       ),
-      footer: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
+      footer: Wrap(
+        alignment: WrapAlignment.end,
+        spacing: Sp.x2,
+        runSpacing: Sp.x2,
         children: <Widget>[
+          if (updateService != null)
+            LexButton(
+              label: context.t('settings.updateCheck'),
+              icon: Ic.refresh,
+              onPressed: () {
+                Navigator.of(context).pop();
+                showUpdateSheet(context, service: updateService);
+              },
+            ),
           LexButton(
             label: context.t('profile.copyLink'),
             icon: Ic.layers,
             onPressed: _copyLink,
           ),
-          const SizedBox(width: Sp.x2),
           LexButton(
             label: context.t('common.close'),
             kind: BtnKind.primary,
@@ -587,6 +612,7 @@ class _ActionRow extends StatefulWidget {
     required this.subtitle,
     required this.onTap,
     this.busy = false,
+    this.trailingBadge,
   });
 
   final String icon;
@@ -598,6 +624,10 @@ class _ActionRow extends StatefulWidget {
   /// While it runs the row stays named but shows a spinner and stops answering
   /// taps, so a second tap cannot open a second picker over the first.
   final bool busy;
+
+  /// Optional status capsule (e.g. a waiting app update) parked beside the
+  /// trailing chevron.
+  final Widget? trailingBadge;
 
   @override
   State<_ActionRow> createState() => _ActionRowState();
@@ -670,7 +700,11 @@ class _ActionRowState extends State<_ActionRow> {
                   ],
                 ),
               ),
-              const SizedBox(width: Sp.x1),
+              if (widget.trailingBadge != null && !widget.busy) ...<Widget>[
+                const SizedBox(width: Sp.x2),
+                widget.trailingBadge!,
+              ],
+              const SizedBox(width: Sp.x2),
               if (widget.busy)
                 SizedBox(
                   width: 16,
@@ -830,15 +864,71 @@ class _DesktopCardState extends State<_DesktopCard> {
 /* ------------------------------------------------------------------ */
 
 /// The footer row. Quiet by design: it is the last thing on the page and says
-/// so with muted type and no box.
+/// so with muted type and no box. When an update is available, surfaces a calm
+/// azurite badge beside the chevron.
 class _AboutRow extends StatelessWidget {
-  const _AboutRow({required this.version, required this.onTap});
+  const _AboutRow({
+    required this.version,
+    required this.onTap,
+    this.updateState,
+  });
 
   final String version;
   final VoidCallback onTap;
+  final UpdateState? updateState;
 
   @override
   Widget build(BuildContext context) {
+    final Palette p = Palette.of(context);
+    Widget? badge;
+    final UpdateState? state = updateState;
+    if (state != null && state.available != null) {
+      final bool ready = state.phase == UpdatePhase.ready;
+      final String label = ready
+          ? context.t('settings.updateReady')
+          : context.t('settings.updateAvailable', {
+              'version': state.available!.manifest.version.name.toString(),
+            });
+      badge = ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 140),
+        child: Container(
+          key: const ValueKey<String>('profile-update-badge'),
+          padding: const EdgeInsets.symmetric(horizontal: Sp.x2, vertical: 3),
+          decoration: BoxDecoration(
+            color: p.accentSoft,
+            borderRadius: R.borderPill,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: p.accent,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: Sp.x1),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: Fs.xs,
+                    height: Lh.tight,
+                    fontWeight: FontWeight.w500,
+                    color: p.accentInk,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return _ActionRow(
       icon: Ic.info,
       title: context.t('profile.about', {'app': context.t('common.appName')}),
@@ -847,6 +937,7 @@ class _AboutRow extends StatelessWidget {
       // figure, one place. The about sheet still spells out the label/value
       // pair for anyone who wants it.
       subtitle: version,
+      trailingBadge: badge,
       onTap: onTap,
     );
   }
@@ -919,8 +1010,10 @@ class _LinkBox extends StatelessWidget {
 /// The bar over a pushed page: a way back and the page's name.
 ///
 /// [SettingsPage] is a shell destination and has no header of its own, so the
-/// route supplies one.
-class _PushBar extends StatelessWidget {
+/// route supplies one. The hairline runs full-bleed while the back button and
+/// title cap to the settings sheet's own column width, so on a wide monitor the
+/// header stays anchored over the settings it introduces.
+class _PushBar extends StatefulWidget {
   const _PushBar({required this.title, required this.onBack});
 
   /// Lets a test (and a future tour) name the way back.
@@ -930,6 +1023,13 @@ class _PushBar extends StatelessWidget {
   final VoidCallback onBack;
 
   @override
+  State<_PushBar> createState() => _PushBarState();
+}
+
+class _PushBarState extends State<_PushBar> {
+  bool _hover = false;
+
+  @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Container(
@@ -937,46 +1037,73 @@ class _PushBar extends StatelessWidget {
         color: p.surface,
         border: Border(bottom: BorderSide(color: p.line)),
       ),
-      padding: const EdgeInsetsDirectional.only(
-        start: Sp.x2,
-        end: Sp.x6,
-        top: Sp.x2,
-        bottom: Sp.x2,
-      ),
-      child: Row(
-        children: <Widget>[
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              key: _PushBar.backKey,
-              onTap: onBack,
-              behavior: HitTestBehavior.opaque,
-              child: SizedBox(
-                width: Layout.tap,
-                height: Layout.tap,
-                child: Center(
-                  child: LexIcon(Ic.chevronLeft, size: 20, color: p.ink2),
+      child: Center(
+        child: ConstrainedBox(
+          // Matches SettingsPage's 760dp sheet + Sp.x6 outer gutters so the
+          // header sits directly above the settings column on desktop.
+          constraints: const BoxConstraints(maxWidth: 760 + Sp.x6 * 2),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(
+              start: Sp.x4,
+              end: Sp.x6,
+              top: Sp.x2,
+              bottom: Sp.x2,
+            ),
+            child: Row(
+              children: <Widget>[
+                KeyFocus(
+                  label: context.t('common.back'),
+                  onActivate: widget.onBack,
+                  builder: (bool focused) => MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    onEnter: (_) => setState(() => _hover = true),
+                    onExit: (_) => setState(() => _hover = false),
+                    child: GestureDetector(
+                      key: _PushBar.backKey,
+                      onTap: widget.onBack,
+                      behavior: HitTestBehavior.opaque,
+                      child: AnimatedContainer(
+                        duration: Motion.dur1,
+                        curve: Motion.ease,
+                        width: Layout.tap,
+                        height: Layout.tap,
+                        decoration: BoxDecoration(
+                          color: _hover
+                              ? p.surfaceHover
+                              : fadeFrom(p.surfaceHover),
+                          borderRadius: R.borderPill,
+                          border: Border.all(
+                            color: focused ? p.accent : Colors.transparent,
+                            width: focused ? 2 : 1,
+                          ),
+                        ),
+                        child: Center(
+                          child: LexIcon(Ic.chevronLeft, size: 20, color: p.ink),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(width: Sp.x2),
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: Fonts.display,
+                      fontSize: Fs.lg,
+                      height: Lh.tight,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                      color: p.ink,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: Sp.x1),
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: Fonts.display,
-                fontSize: Fs.md,
-                height: Lh.tight,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -0.005,
-                color: p.ink,
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1067,7 +1194,7 @@ class _ImportPreview extends StatelessWidget {
                 fontFamily: Fonts.ui,
                 fontSize: Fs.xs,
                 height: Lh.snug,
-                color: p.ink4,
+                color: p.ink3,
               ),
             ),
           ),

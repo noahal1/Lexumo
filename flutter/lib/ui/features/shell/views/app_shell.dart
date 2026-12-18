@@ -32,6 +32,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../app/scope.dart';
+import '../../../../app/update_scope.dart';
+import '../../../../data/repositories/update_service.dart';
 import '../../../core/context_feedback.dart';
 import '../../../core/system_ui.dart';
 import '../../../core/tokens.dart';
@@ -45,6 +47,7 @@ import '../../practice/view_models/practice_view_model.dart' show PracticePlan;
 import '../../practice/views/practice_page.dart';
 import '../../profile/views/profile_page.dart';
 import '../../stats/views/stats_page.dart';
+import '../../update/views/update_sheet.dart';
 import '../../words/views/words_page.dart';
 import '../view_models/shell_view_model.dart';
 
@@ -85,6 +88,15 @@ const double _barCollapseAfter = 24.0;
 /// The smallest scroll movement that counts as a direction. Below this the two
 /// events are jitter, and a hand resting on a touchpad produces exactly that.
 const double _barCollapseDelta = 6.0;
+
+/// Identity for the subtle azurite dot marking an actionable app update on the
+/// Profile destination (sidebar, rail and phone tab bar).
+const Key kUpdateNavDotKey = ValueKey<String>('nav-update-dot');
+
+/// True when the updater has a release waiting for the user's attention.
+bool _hasUpdateAlert(UpdateState? state) =>
+    state != null &&
+    (state.phase == UpdatePhase.available || state.phase == UpdatePhase.ready);
 
 /// The icon for a destination.
 ///
@@ -266,6 +278,12 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  /// The update service this shell is currently listening to for proactive
+  /// reminders (required-release sheet and off-home toast), plus the build we
+  /// already alerted in this session so rebuilds never repeat it.
+  UpdateService? _updateService;
+  int? _notifiedUpdateBuild;
+
   @override
   void initState() {
     super.initState();
@@ -278,7 +296,58 @@ class _AppShellState extends State<AppShell> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final UpdateService? service = UpdateScope.serviceOf(context);
+    if (!identical(service, _updateService)) {
+      _updateService?.state.removeListener(_onUpdateState);
+      _updateService = service;
+      _updateService?.state.addListener(_onUpdateState);
+      _onUpdateState();
+    }
+  }
+
+  /// React once per discovered release: a required release opens the update
+  /// sheet immediately so the user is not stranded on a broken build; an
+  /// optional release raises a single quiet toast with an action button only
+  /// when the user is away from Home (where the inline banner already greets
+  /// them).
+  void _onUpdateState() {
+    final UpdateState? state = _updateService?.state.value;
+    if (!_hasUpdateAlert(state)) return;
+    final available = state!.available;
+    if (available == null) return;
+    final int build = available.manifest.version.build;
+    if (_notifiedUpdateBuild == build) return;
+    _notifiedUpdateBuild = build;
+    final bool required = available.required;
+    final bool ready = state.phase == UpdatePhase.ready;
+    final String version = available.manifest.version.name.toString();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (required) {
+        showUpdateSheet(context);
+      } else if (_vm.page != PageId.home) {
+        final String message = ready
+            ? context.t('settings.updateReady')
+            : context.t('settings.updateAvailable', {'version': version});
+        context.toast(
+          message,
+          ToastKind.info,
+          actionLabel: context.t('settings.update'),
+          onAction: () {
+            if (mounted) showUpdateSheet(context);
+          },
+          durationMs: 6000,
+        );
+      }
+    });
+  }
+
+  @override
   void dispose() {
+    _updateService?.state.removeListener(_onUpdateState);
     _vm.dispose();
     for (final c in _scrollers.values) {
       c.dispose();
@@ -347,6 +416,7 @@ class _AppShellState extends State<AppShell> {
     final width = MediaQuery.sizeOf(context).width;
     final mobile = width <= Layout.mobileBreakpoint;
     final narrow = width <= Layout.railBreakpoint;
+    final bool hasUpdate = _hasUpdateAlert(context.updateState);
     // A scroll callback has no context of its own; this is what tells it
     // whether the bar it would fold actually exists right now.
     _isMobile = mobile;
@@ -422,6 +492,7 @@ class _AppShellState extends State<AppShell> {
                             vm: _vm,
                             rail: rail,
                             narrow: narrow,
+                            hasUpdate: hasUpdate,
                             onNavigate: _navigate,
                             onHelp: () => showShortcutSheet(context),
                           ),
@@ -434,6 +505,7 @@ class _AppShellState extends State<AppShell> {
                   bottomNavigationBar: mobile
                       ? _TabBar(
                           vm: _vm,
+                          hasUpdate: hasUpdate,
                           onNavigate: _navigate,
                           collapsed: _barCollapsed,
                         )
@@ -530,6 +602,7 @@ class _Sidebar extends StatelessWidget {
     required this.vm,
     required this.rail,
     required this.narrow,
+    required this.hasUpdate,
     required this.onNavigate,
     required this.onHelp,
   });
@@ -540,6 +613,9 @@ class _Sidebar extends StatelessWidget {
   /// The window's layout mode, passed to the view model so a rail toggle can
   /// remember the *inverse* of what is on screen.
   final bool narrow;
+
+  /// True while a newer release is waiting to be downloaded or installed.
+  final bool hasUpdate;
 
   final ValueChanged<PageId> onNavigate;
   final VoidCallback onHelp;
@@ -578,6 +654,7 @@ class _Sidebar extends StatelessWidget {
           rail: rail,
           badge:
               item == PageId.practice && vm.dueCount > 0 ? vm.dueCount : null,
+          dot: item == PageId.profile && hasUpdate,
           onTap: () => onNavigate(item),
         ),
     ];
@@ -761,6 +838,7 @@ class _NavItem extends StatefulWidget {
     required this.active,
     required this.rail,
     required this.badge,
+    this.dot = false,
     required this.onTap,
   });
 
@@ -768,6 +846,7 @@ class _NavItem extends StatefulWidget {
   final bool active;
   final bool rail;
   final int? badge;
+  final bool dot;
   final VoidCallback onTap;
 
   @override
@@ -801,10 +880,32 @@ class _NavItemState extends State<_NavItem> {
     final fg = active ? p.frameInk : (_hover ? p.frameInk : p.frameInk2);
     final iconColor = active || _hover ? p.frameAccent : p.frameInk3;
 
+    final Widget icon = widget.rail && widget.dot
+        ? Stack(
+            clipBehavior: Clip.none,
+            children: [
+              LexIcon(_iconFor(widget.item), size: 18, color: iconColor),
+              Positioned(
+                top: -2,
+                right: -3,
+                child: Container(
+                  key: kUpdateNavDotKey,
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: p.frameAccent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ],
+          )
+        : LexIcon(_iconFor(widget.item), size: 18, color: iconColor);
+
     final row = Row(
       mainAxisAlignment: widget.rail ? MainAxisAlignment.center : MainAxisAlignment.start,
       children: [
-        LexIcon(_iconFor(widget.item), size: 18, color: iconColor),
+        icon,
         if (!widget.rail) ...[
           const SizedBox(width: Sp.x3),
           Expanded(
@@ -837,6 +938,16 @@ class _NavItemState extends State<_NavItem> {
                   color: active ? p.frameAccent : p.frameInk2,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
+              ),
+            )
+          else if (widget.dot)
+            Container(
+              key: kUpdateNavDotKey,
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: p.frameAccent,
+                shape: BoxShape.circle,
               ),
             ),
         ],
@@ -1001,11 +1112,13 @@ class _SidebarButtonState extends State<_SidebarButton> {
 class _TabBar extends StatelessWidget {
   const _TabBar({
     required this.vm,
+    required this.hasUpdate,
     required this.onNavigate,
     required this.collapsed,
   });
 
   final ShellViewModel vm;
+  final bool hasUpdate;
   final ValueChanged<PageId> onNavigate;
 
   /// Whether the page is scrolling down, in which case the bar folds itself
@@ -1046,6 +1159,7 @@ class _TabBar extends StatelessWidget {
               badge: item == PageId.practice && vm.dueCount > 0
                   ? vm.dueCount
                   : null,
+              dot: item == PageId.profile && hasUpdate,
               fold: t,
               onTap: () => onNavigate(item),
             ),
@@ -1207,6 +1321,7 @@ class _TabItem extends StatelessWidget {
     required this.item,
     required this.active,
     required this.badge,
+    this.dot = false,
     required this.fold,
     required this.onTap,
   });
@@ -1214,6 +1329,7 @@ class _TabItem extends StatelessWidget {
   final PageId item;
   final bool active;
   final int? badge;
+  final bool dot;
 
   /// How far the bar has folded into a capsule, 0 (bar) … 1 (capsule).
   ///
@@ -1320,6 +1436,21 @@ class _TabItem extends StatelessWidget {
                               fontFeatures: const [FontFeature.tabularFigures()],
                             ),
                           ),
+                        ),
+                      ),
+                    )
+                  else if (dot)
+                    Positioned(
+                      top: -2,
+                      right: 1,
+                      child: Container(
+                        key: kUpdateNavDotKey,
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: p.accent,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: p.surface, width: 1.5),
                         ),
                       ),
                     ),
